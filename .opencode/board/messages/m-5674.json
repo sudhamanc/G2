@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:38:25.601Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Task 2.2 complete: queries, format, profile form dialog, agent binding dialog and new unit test modelRegistryDialogs.test.tsx (36 tests, red-then-green) pass; lint PASS; focused test PASS. typecheck, build and full Studio suite are SKIP because they fail only in sibling task 2.4's apps/studio/src/test/auditTrailScreen.test.tsx (2 TS2740, 27 failing tests); task 2.2 files typechecked clean before that sibling file landed. Rerun those three once 2.4 settles; review-request m-5671 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "7b2d86b6-ce93-4ebb-8ab6-4086fc439ad3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5674"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T11:48:55.018Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.3: gateway target-spec generator modules ready for test coverage",
+  "body": "Changed: infra/lib/agent-runtime/allowlists.ts (typed AllowlistEntry/TargetAllowlist + DEFAULT_TARGET_ALLOWLISTS verbatim per design), infra/lib/agent-runtime/gateway-spec.ts (pure resolution, description composition/truncation at 4000, cycle-safe $ref inlining, allOf/oneOf/anyOf flattening, path/query inputs only, application/json body, deterministic ordering, closed input schema, duplicate-tool-name throw), infra/lib/agent-runtime/generate-target-specs.ts (CLI --out/--servers-url/--manifest/--json). Verified: npm --prefix infra run typecheck; default CLI writes 2 docs (15147/1876 bytes <= 32768) with exactly 4 tools and no oneOf/anyOf/allOf/$ref or unlisted ops; list_my_notifications closed five-input schema; missing allowlisted operation exits 1 naming entry and contractPath; --manifest services/project-management/mcp/tool-manifest.json emits 23 tools from contracts/openapi/project-management.yaml; eslint clean. Risky spots to check in 6.1/7.1: JSON output shape ({targets:[{document,inlinePayload,inlinePayloadBytes,tools:[{toolName,operationId(=toolName),sourceOperationId,method,path,description,inputSchema,sideEffecting?,requiresUserConfirmation?}]}]}) so tests read the descriptor view; output file names <targetName>.openapi.json; contractPath resolved relative to cwd for mutated-contract tests; manifest maps backingOperation->allowlist operationId, name->toolName, manifest inputSchema/sideEffecting/requiresUserConfirmation into descriptor view while the emitted document derives from the contract.",
+  "refs": [
+    "infra/lib/agent-runtime/allowlists.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5574",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:43:57.804Z"
+}

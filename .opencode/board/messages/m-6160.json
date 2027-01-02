@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T21:14:43.174Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec PASS from spec-validator",
+  "body": "Revalidated the byte-identical proposal and spec deltas (specDigest 8cfc2682) against docs/roadmap/full-platform.md after the owner added tests/security/test_studio_shell_and_admin.py to row 8 Writes so this merging change can repair the three merged-main Studio security-test failures; sourceDigest 9c95cea7 before and after review. The amendment touches only the Writes cell; demo value, dependencies and Assumptions intact. All five axes supported; counterexample (repair could weaken Studio invariants) refuted because the repair is test-only and the test/security gates re-run. Advisories SV-20..SV-23 on stale enumerations and the missing repair task.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "fec7fd5b-ff4d-47bb-a2c6-67a02ae05a87",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6160"
+}

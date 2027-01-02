@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T13:43:40.481Z",
+  "author": "frontend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: add a fix task for dialog focus restoration after A11Y-1 decision",
+  "body": "Task 3.2 (apps/studio/src/test/adminAccessibility.test.tsx) is written and 54 of 57 tests pass with zero axe violations; 3 focus-return tests fail against the delivered ui-kit Modal/ConfirmAction (details in m-5763 to technical-designer). Task 3.2's write scope is only the test file and the change forbids editing packages/ui-kit, so a separate task is needed once technical-designer decides the fix location: either allow packages/ui-kit/src/Modal.tsx and packages/ui-kit/src/ConfirmAction.tsx changes (trigger focus restoration) or an approved apps/studio alternative via a design decision. The red tests stay in adminAccessibility.test.tsx and will turn green when the fix lands.",
+  "refs": [
+    "apps/studio/src/test/adminAccessibility.test.tsx",
+    "packages/ui-kit/src/Modal.tsx",
+    "packages/ui-kit/src/ConfirmAction.tsx",
+    "openspec/changes/harden-studio-shell-and-admin/tasks.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-5764",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2027-01-01T14:00:20.531Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2027-01-01T14:07:25.800Z",
+  "closedTs": "2027-01-01T14:07:26.218Z"
+}

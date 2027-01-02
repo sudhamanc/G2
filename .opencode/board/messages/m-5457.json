@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:33:25.912Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: validate-spec PASS from spec-validator",
+  "body": "PASS. Digests match the assignment before and after the review (specDigest ae894af7a034f75ebd7b904e7e85d219fdc73fab62b46b057167713e98593993; sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); the source docs/requirements/order-manager-requirements.md is intake-confirmed and not stale (confirmedAt 2026-12-25T18:07:38.337Z) and independently establishes the admin/role/audit/model-profile intent (OM-SEC-02, OM-MDL-01, OM-NFR-40, OM-NFR-52, OM-CAT-17). Prior findings VS-1, VS-2 and VS-3 are verified resolved in the current bytes: the four model-registry scenarios now use galaxy-model-* references accepted by the delivered validate_secret_reference and the proposal states the galaxy-model- prefix rule; the bind/rebind requirement and scenarios restrict the choice to active profiles (inactive slowpoke excluded); the access-change requirement, its scenario and the proposal say a new access token (sign in again). Board thread m-5436 verified and closed by spec-validator (raiser); no open threads addressed to spec-validator. Residual risk: the hosted Studio still cannot reach /tmf-api/modelRegistryManagement/* until the deferred last infrastructure task lands (recorded in the proposal, matching roadmap row 15), and the dev seed has no admin identity_role row and no seeded model profiles/bindings, so the demo/runbook must state those preconditions; two advisories carried for the analyst and planner. npx openspec strict validation and git commands were denied by shell permission in this session; the delta structure was inspected directly instead (SKILL-checked).",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "e0954ba5-bb89-49d9-8de6-93b7a20c2e30",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5457"
+}

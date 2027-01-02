@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:40:39.380Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 1.2 done: agents/sample-agent uv workspace member (galaxy-sample-agent, guard base set vs agent_runtime extra), regenerated uv.lock, arm64 Dockerfile, empty package markers, testing/seams.py with 8 reset-able injectors + typed getters + reset_seams, tests/test_packaging.py (15 passed, red-then-green). Only declared files changed. Residual: docker buildx not run locally (Docker daemon unavailable) — Dockerfile contract pinned by tests and image-context uv sync verified; full arm64 build deferred to CI per VI-7.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "b36f0f23-354d-4b75-87a9-821963bf6149",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5561"
+}

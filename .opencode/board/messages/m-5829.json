@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:39:21.908Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: test PASS from test-engineer",
+  "body": "Re-ran Stage 9 on the merged tree HEAD 41d5ec79 (origin/main merge, docs/roadmap only; merge base 8e2f56b6). Orchestration suite 958 passed with orchestration.plan_builder 95% and orchestration.commands 92% lines (package 92%); combined change target 202 passed with 2 ephemeral schemathesis skips; contract suites with --with schemathesis 130 passed; security combined 75 passed with 1 optional cedarpy skip; demo suites 140 passed; ruff check/format and mypy --strict clean; openspec validate --strict valid; Redocly OpenAPI valid and AsyncAPI valid with 6 pre-existing warnings. Traceability stays the 26 scenarios and V-1..V-12. Only factory/test-report.md edited (digest, merged-tree header, fresh suite rows/durations). Implementation and tests unchanged since the accepted run. Verified implementation digest aa70be35a89315fe208114279354b85fb15abf6dcc4806da5b8261ff45a27074 unchanged after the last edit and after final checks. No open blocker or major defects; both reviews remain to be repeated by the director on the new digest.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "37af6f80-c92b-4976-98aa-275f221ba87e",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5829"
+}

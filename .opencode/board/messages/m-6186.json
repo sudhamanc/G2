@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T22:18:34.100Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "2798ba16-1d5b-4ba7-ae75-6ec0a5836e67",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6186"
+}

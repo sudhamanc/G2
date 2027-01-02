@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import * as cdk from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
+import { AgentRuntimeStack } from '../lib/agent-runtime-stack';
 import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
 import { BaselineStack } from '../lib/baseline-stack';
 import { BillingBridgeStack } from '../lib/billing-bridge-stack';
@@ -689,7 +690,7 @@ portalEvents.addStackDependency(
 // is scoped to the model-secret prefix + the M2M client-secret path, and there
 // is NO events:PutEvents grant (HTTP publish with the M2M bearer token). Deploy
 // order: Foundation → Identity → ComponentIdentities → EventHub → ModelRegistry.
-new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
+const modelRegistry = new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -697,6 +698,10 @@ new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
   policyStoreArn: identity.policyStoreArn,
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
+  // Task 6.4: the agent-runtime M2M client id joins the model-registry's
+  // GALAXY_AUTH_AUDIENCE additively (profile/binding reads only; the runtime
+  // identity's registry writes are refused 403).
+  agentRuntimeClientId: componentIdentities.agentRuntimeClientId,
   // ADR-0001: the hub publish boundary is the only write path to the bus.
   hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
   // ADR-0004: the dedicated model-registry M2M publisher client id, consumed
@@ -918,7 +923,7 @@ const emailCaptureSimulator = new EmailCaptureSimulatorStack(app, 'Galaxy-dev-Em
 // EmailCaptureSimulator API endpoint (fixed — no SSRF surface). Deploy order:
 // Foundation → Identity → ComponentIdentities → IdentityAccess → EventHub →
 // EmailCaptureSimulator → **Notifications**.
-new NotificationsStack(app, 'Galaxy-dev-Notifications', {
+const notifications = new NotificationsStack(app, 'Galaxy-dev-Notifications', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   policyStoreId: identity.policyStoreId,
   policyStoreArn: identity.policyStoreArn,
@@ -1002,6 +1007,7 @@ new WebHostingStack(app, 'Galaxy-dev-WebHosting', {
     orchestration: orchestration.apiEndpoint,
     productCatalog: productCatalog.apiEndpoint,
     serviceCatalog: serviceCatalog.apiEndpoint,
+    modelRegistry: modelRegistry.apiEndpoint,
   },
   eventHubApiEndpoint: eventHub.apiEndpoint,
   portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,
@@ -1045,4 +1051,33 @@ cdk.Validations.of(baseline.healthFunction).acknowledge({
     'Galaxy standardizes on Python 3.13 (AGENTS.md section 5); AwsSolutions-L1 compares ' +
     'against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy does ' +
     'not target.',
+});
+
+// 6. Agent-runtime wiring (add-agent-runtime-and-mcp-gateway task 6.4; ADR-0054
+// D8): Galaxy-dev-AgentRuntime consumes the Identity/ComponentIdentities
+// outputs, the ProductCatalog apiEndpoint and the Notifications/ModelRegistry
+// `ApiEndpoint` CfnOutput values as cross-stack exports. Additive: no other
+// line in this file changes.
+
+/** Read a stack's `CfnOutput` value back as a cross-stack export token. */
+function stackApiEndpoint(stack: cdk.Stack, outputId: string): string {
+  const child = stack.node.tryFindChild(outputId);
+  const output = child instanceof cdk.CfnOutput ? child : undefined;
+  if (output === undefined) {
+    throw new Error(`missing CfnOutput '${outputId}' on ${stack.stackName}`);
+  }
+  return output.value;
+}
+
+new AgentRuntimeStack(app, 'Galaxy-dev-AgentRuntime', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  agentRuntimeClientId: componentIdentities.agentRuntimeClientId,
+  productCatalogApiEndpoint: productCatalog.apiEndpoint,
+  notificationsApiEndpoint: stackApiEndpoint(notifications, 'ApiEndpoint'),
+  modelRegistryApiEndpoint: stackApiEndpoint(modelRegistry, 'ApiEndpoint'),
 });

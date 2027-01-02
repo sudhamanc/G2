@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:31:05.214Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: review-security PASS from security-reviewer",
+  "body": "PASS for harden-studio-shell-and-admin review-security. Verified V-1..V-18 against delivered code and tests (implementation digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534 unchanged before and after; test receipt a429dd3c-d203-401e-9728-7f763cf5e54e:1): RoleGate wraps all three admin screens before any query and issues zero requests on a gate miss; no live dangerouslySetInnerHTML/URL-from-server-text; tokens in memory only with no localStorage/console logging; secret-reference-only UI with no credential field and credential sentinels absent from responses/audit/events/logs; Idempotency-Key on the 8 commands and absent on the connectivity test; 403 removes only the admin query prefix; dev proxy guard rejects http/non-us-east-2/lookalike/userinfo/path-query-hash/malformed without echoing raw and is absent from the build; infra and seed diffs additive and parameterized (connect-src [signIn] unchanged, no new origin/CSP/IAM/secret/resource, new CloudFront behavior inherits CACHING_DISABLED/HTTPS_ONLY/ALL_VIEWER; admin identity_role seeded is_system=true via scoped UPDATE); SessionCacheReset clears the cache only on signedOut. Ran in this checkout: security 15 passed, seed 21 passed, infra 22 passed, Studio suite 766/766 on a clean run, npm audit root and Studio 0 vulnerabilities, pip-audit SKIP (no Python manifest changed). Accepted residuals R1/TM-3, R2, R3, R5, R6 and the ui-kit Dialog.Trigger follow-up recorded with owners. One advisory minor F-1 (frontend-developer): adminNavigation.test.tsx:379 is a nondeterministic jsdom window.scrollTo flake, observed in 2 of 3 full parallel Studio runs; no production or security assertion affected. No blocker or major.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "55af58dd-efef-4091-aafc-bb8f9e628970",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5898"
+}

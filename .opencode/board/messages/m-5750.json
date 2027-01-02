@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:28:10.455Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 3.3 complete: runtime/prompt.py (static instruction, allowlist-restricted canonical sorted tool schemas, prefix = instruction + '# Tools' block, sha256 prefix hash, ceil(len/4) <= 2500 budget, fail-closed schema validation, deterministic confirmation block from stored proposal) and runtime/errors.py (extra-forbid request/response envelopes with status/block pairing, null blocks when not applicable, exact 10 configuration-error codes and 5 refusal reasons pinned to audit.py, tool-error model pinned to gateway_client, correlation-id pattern with UUIDv4 fallback, error bodies). 52 focused tests with 100% coverage on both modules; package suite 677 passed; mypy --strict src and ruff clean. Remaining risk: prompt serializer fails closed on oneOf/anyOf/allOf or additionalProperties:true, and the response envelope enforces status/block invariants that entrypoint 4.2 must satisfy.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "2b5319b0-617c-4d3a-afd3-5e45282d84b9",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5750"
+}

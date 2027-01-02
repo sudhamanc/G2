@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:25:10.362Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: contract descriptions widened as specified; info.description untouched; generated client comment parity advisory",
+  "body": "Applied description-only edits: Job.siteId (openapi 1932-1934) widened; ManualTask.siteId (openapi 2213-2214) gains a description; PlanItemStateChangeEventBody.planItem.siteId (asyncapi 1449-1450) gains a description; PlanItemDateChangeEventBody (1643-1645) and PlanItemAtRiskEventBody (1701-1703) widened to the same text. Types, required lists, enums, examples, operations (18), channels (14), messages (10) and versions (openapi 1.2.0, asyncapi 1.1.0) unchanged - proven by a description-stripped deep-equality check (identical=true for both files). Info.description (line 21) left unchanged: it carries no per-attribute text and the proposal Impact names only these descriptions. Checks run: Redocly lint on both files valid (asyncapi 6 pre-existing warnings, 0 errors); tests/contract/test_orchestration_asyncapi.py 23 passed; test_orchestration_contract.py subset 8 passed; npx openspec validate bind-plan-items-to-their-site --strict valid. packages/api-clients/src/generated/orchestration.ts not edited (outside row 10 writes, proposal A7); comment parity is advisory for the director, no behaviour depends on it. See design.md Detailed design §2.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/design.md",
+    "contracts/openapi/orchestration.yaml",
+    "contracts/asyncapi/orchestration.yaml",
+    "packages/api-clients/src/generated/orchestration.ts"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5532"
+}

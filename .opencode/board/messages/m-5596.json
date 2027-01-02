@@ -1,0 +1,37 @@
+{
+  "ts": "2027-01-01T12:01:31.591Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 1.2 — model-registry client wiring and SessionCacheReset review request",
+  "body": "Task 1.2 (harden-studio-shell-and-admin) implemented and verified. Changed: config.ts adds modelRegistryApiBaseUrl (VITE_MODEL_REGISTRY_API_BASE_URL, empty = same-origin, window.__GALAXY_CONFIG__ override); clients.tsx exports MODEL_REGISTRY_TMF_BASE=/tmf-api/modelRegistryManagement/v1, required GalaxyStudioClients.modelRegistry built via createModelRegistryClient with authFetch; App.tsx passes modelRegistryApiBaseUrl into createGalaxyStudioClients (useMemo dep) and renders <SessionCacheReset /> in AppInner; new lib/auth/SessionCacheReset.tsx clears queryClient only when auth status === signedOut (deps [status, queryClient], returns null, no storage). Tests: new modelRegistryRuntimeConfig.test.ts (env/factory/base URL/same-origin/headers/Idempotency-Key+merge-patch/connectivity test no key/AppProviders wiring/fixtures) and sessionCache.test.tsx (signedOut clears query+mutation caches, signedIn+loading leave cache intact); helpers.tsx adds modelRegistry fake to fakeStudioClients and admin fixtures (roleFixture, modelProfileFixture, agentModelBindingFixture, auditEntryFixture, registryAuditEntryFixture, profileTestResultFixture); auth/usersAndGroupsScreen/usersAndGroupsEditors tests gained only the required modelRegistry stub (no assertion change). Risky spots to check: same-origin base resolution for '' and '/' (withRelativeRequestResolution), connectivity POST /modelProfile/{id}/test carries no Idempotency-Key and empty body, fixture seed values consumed by tasks 2.1/2.3/2.4, and SessionCacheReset effect scope (signedOut only). Checks run from checkout root: npm run lint -w apps/studio, npm run typecheck -w apps/studio, npm run test -w apps/studio (25 files/528 tests), npm run build -w apps/studio — all pass; grep confirms SessionCacheReset imported/rendered in App.tsx and no token storage writes.",
+  "refs": [
+    "apps/studio/src/lib/auth/config.ts",
+    "apps/studio/src/lib/api/clients.tsx",
+    "apps/studio/src/App.tsx",
+    "apps/studio/src/lib/auth/SessionCacheReset.tsx",
+    "apps/studio/src/test/helpers.tsx",
+    "apps/studio/src/test/modelRegistryRuntimeConfig.test.ts",
+    "apps/studio/src/test/sessionCache.test.tsx",
+    "apps/studio/src/test/auth.test.tsx",
+    "apps/studio/src/test/usersAndGroupsScreen.test.tsx",
+    "apps/studio/src/test/usersAndGroupsEditors.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5596",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:09.661Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:09.754Z"
+}

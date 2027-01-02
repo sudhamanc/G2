@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:51:39.877Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched docs to tech-writer",
+  "body": "Assigned: 8.1,8.2,8.3",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "2287a459-e1ca-4785-99d1-8e6f911a5a2e",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5931"
+}

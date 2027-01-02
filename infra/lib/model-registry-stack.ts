@@ -60,6 +60,13 @@ export interface ModelRegistryStackProps extends cdk.StackProps {
   readonly userPoolId: string;
   /** The PKCE client id (Identity) — part of `GALAXY_AUTH_AUDIENCE`. */
   readonly webClientClientId: string;
+  /**
+   * The agent-runtime M2M client id (ComponentIdentities `agentRuntimeClientId`)
+   * — joins `GALAXY_AUTH_AUDIENCE` additively (task 6.4, design › Security and
+   * IAM › Model-registry call path). The runtime identity resolves profiles and
+   * reads bindings only; every registry write is refused 403. Required.
+   */
+  readonly agentRuntimeClientId: string;
   /** The hub publish-boundary URL (EventHub) — `GALAXY_HUB_PUBLISH_URL` (ADR-0001: the only write path to the bus). */
   readonly hubPublishUrl: string;
   /**
@@ -83,6 +90,8 @@ const OUTBOX_TABLE = 'model_registry_outbox';
 const CONNECTIVITY_TEST_TIMEOUT_S = '10';
 
 export class ModelRegistryStack extends cdk.Stack {
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: ModelRegistryStackProps) {
     super(scope, id, props);
 
@@ -176,6 +185,7 @@ export class ModelRegistryStack extends cdk.Stack {
       apiName: 'galaxy-dev-model-registry',
       description: 'Galaxy model-registry API (BYO-model profiles, bindings, resolution, audit)',
     });
+    this.apiEndpoint = modelApi.api.apiEndpoint;
 
     // The router Lambda (design › §9 — `model_registry.router.handler`
     // dispatches by path to the per-route tmf_handler handlers; the TMF base
@@ -193,10 +203,11 @@ export class ModelRegistryStack extends cdk.Stack {
         GALAXY_VP_POLICY_STORE_ID: props.policyStoreId,
         GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}`,
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
-        // Allowed aud/client_id: the PKCE web client id (human users). The
-        // model-registry's OWN M2M publisher client is NOT here — it is the
-        // hub-publish identity, not an API caller.
-        GALAXY_AUTH_AUDIENCE: props.webClientClientId,
+        // Allowed aud/client_id: the PKCE web client id (human users) + the
+        // agent-runtime M2M client id (profile/binding reads — additive,
+        // task 6.4). The model-registry's OWN M2M publisher client is NOT here
+        // — it is the hub-publish identity, not an API caller.
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.agentRuntimeClientId}`,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
         // The dedicated M2M publisher client (ADR-0003/0004 — consumed from

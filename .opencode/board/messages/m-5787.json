@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:03:52.314Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5590",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage (task 4.4): tests/integration/test_walking_skeleton_demo.py main-order leg now asserts the corrected plan check (plan active, 12 jobs carrying site-a/site-b/site-c 4 per site with pilot-check/cosmos-activate/oso-activate/service-live, one patternId at patternVersion 1, every job state in the delivered 11-state vocabulary) and drops processFlowSpecification from the fake plan view and assertions; the contract dry-run test keeps siteId null on every non-fan-out preview item (and rejects a preview with a site); the security test pins the plan check as read-only on the existing plan read (no /job call, no direct DSQL, no new credential or host). Runs: demo suites 140 passed; combined target command 202 passed, 2 skipped (ephemeral schemathesis modules); contract suites with --with schemathesis 130 passed; openspec validate bind-plan-items-to-their-site --strict valid. Report: openspec/changes/bind-plan-items-to-their-site/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5787"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T15:39:07.970Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "deploy report review request",
+  "body": "Please review openspec/changes/harden-studio-shell-and-admin/factory/deploy-report.md: release stopped at exit 3 on expired AWS session, no dev change, all task 7.2 checks pending, no secrets.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5910"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:16:08.706Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Spec deltas and proposal read against docs/roadmap/full-platform.md row 8 and Assumptions, AGENTS.md 2.5/3/5/7/8.7, the architecture brief (AI agents, tech stack, Agent Observability), the delivered product-catalog, model-registry and identity-access specs and contracts, and the delivered model-registry service code. Four of five challenge axes are contradicted. Main contradiction: proposal.md line 30 gives sample-agent only the product-catalog read tool and the ai-agents delta has sample-agent refuse a write it has no tool for, yet the same delta's side-effecting scenarios and eval case require sample-agent to invoke the product-catalog lifecycle update tool so the permission model refuses it (roadmap row 8 demo value; demo story). Second contradiction: the model-registry delta requires the resolution 503 to name profile fast, but the delivered resolution returns reason SecretStoreUnavailable with message 'The secret store could not be reached' and no profile name, while proposal line 30 states services/** is unchanged and row 8 writes scope excludes services/model-registry and contracts. Third: the scenario 'bound to profile turbo which does not exist' cannot coexist with delivered binding validation and delete protection. Also recorded: 'no hourly charge' is imprecise (AgentCore is consumption-billed per vCPU-hour/GB-hour of active use, no minimum fee, no standing cost), the least-privilege role description omits the refusal-record write surface, and the openspec --strict check was skipped because the shell tool refused the npx command. No board threads open for this run.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "63f82509-af2a-4efa-971c-4f68411db4d5",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5236"
+}

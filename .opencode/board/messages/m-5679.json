@@ -1,0 +1,33 @@
+{
+  "ts": "2027-01-01T12:44:09.814Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Audit trail screen (task 2.4) ready for review",
+  "body": "Task 2.4 implemented: AuditTrailScreen (two independent list sections audit-trail-platform / audit-trail-registry, RoleGate + AdminScreenFrame), AuditFilters (draft vs applied), AuditEntryDetailDialog (detail read enabled only while open), auditTrailQueries (usePlatformAuditEntries / useAuditEntry / useRegistryAuditEntries over generated clients, expectList/expectRecord, staleTime 0, refetchOnMount always), auditTrailFormat (formatValue/formatChangedField/formatTimestamp/formatList/toUtcIso) and auditTrailScreen.test.tsx (27 tests, red-then-green). Files: apps/studio/src/features/audit-trail/AuditTrailScreen.tsx, AuditFilters.tsx, AuditEntryDetailDialog.tsx, auditTrailQueries.ts, auditTrailFormat.ts, apps/studio/src/test/auditTrailScreen.test.tsx. Risky spots to check: (1) any 403 from either read or the detail read is screen-level AccessRefused (audit-trail-access-refused with server reason + correlationId) and removes the admin query prefix; non-403 failure keeps the other section's rows and Retry refetches only that list; (2) filter mapping sends trimmed actor/action, chosen outcome and datetime-local window converted with new Date(value).toISOString(), omits empty/unparsable values, typing issues no read, Clear resets draft and applied; (3) platform Outcome column renders StatusBadge testId audit-outcome-${id} without a cellTestId to avoid duplicate test ids; detail outcome badge is audit-detail-outcome; registry changed fields keep cellTestId registry-audit-changed-fields with per-line registry-audit-change-${id}-${index}; (4) non-JSON 200 fallback renders a retryable error state (correlationId null) in each section, never empty list. Checks run green in this checkout: lint, typecheck, full test (29 files / 611 tests) and build for apps/studio. Playwright e2e flow awaits route wiring in task 3.1.",
+  "refs": [
+    "apps/studio/src/features/audit-trail/AuditTrailScreen.tsx",
+    "apps/studio/src/features/audit-trail/AuditFilters.tsx",
+    "apps/studio/src/features/audit-trail/AuditEntryDetailDialog.tsx",
+    "apps/studio/src/features/audit-trail/auditTrailQueries.ts",
+    "apps/studio/src/features/audit-trail/auditTrailFormat.ts",
+    "apps/studio/src/test/auditTrailScreen.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5679",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:11.572Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:13.279Z"
+}

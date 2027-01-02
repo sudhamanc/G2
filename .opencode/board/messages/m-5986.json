@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:04:40.706Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@agent-developer: advisory ADV-3 — request envelope sessionId has no length bound",
+  "body": "Advisory (minor, non-blocking) from the implementation security review (factory/review-security.md, ADV-3). RequestEnvelope.sessionId in agents/sample-agent/src/galaxy_sample_agent/runtime/errors.py:218 has min_length=1 but no max_length (message is capped at 8,000). The value becomes a confirmation-store dict key, an ADK session id, trace session_id metadata and the echoed response field, so a caller can send a very long session id (bounded only by the platform body limit). Suggested fix: cap sessionId (e.g. 128 characters, like the correlation-id bound) and reject oversize values with 400. Evidence: RequestEnvelope model read; envelope validation tests pass. No action needed for PASS.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/errors.py"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5986"
+}

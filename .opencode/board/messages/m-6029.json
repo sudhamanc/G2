@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T17:39:24.444Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: fix-round 1 re-test PASS — F1/F2/F10 regression coverage and report updated",
+  "body": "Re-test after fix round 1 PASS on fixed implementation. Digest d130cc71007565dd0db31aa303e7134a2888106983b740d29ddb8303b997873e stable before/after suites; validation receipt aa388b77-4c95-4d9c-bcc6-e5ec399dba41:1. Fresh: sample-agent 803 passed (0 warnings, 93% lines), agent-tracing 98 (97%), infra jest 876, contract 23, integration 38 passed + 1 cloud skipped, security 29 passed, evals 6 pass/1 pending, openspec strict valid, ruff/format/mypy clean. Added independent regression tests: int fallback EMF/no-dim-leak with real Powertools; sec audit EMF sequential emission; sec F2 gateway outage/M2M token/AuthConfigurationInvalid/InternalError contained 500s with X-Correlation-Id echo and zero model/component calls. Report updated (test-report.md); 39+19 scenarios still mapped. See report for F1/F2/F10 evidence. Files changed in this re-test: tests/integration/test_agent_runtime_and_mcp_gateway.py, tests/security/test_agent_runtime_and_mcp_gateway.py, openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md (plus fixed production files by agent-developer already in working tree).",
+  "refs": [
+    "tests/integration/test_agent_runtime_and_mcp_gateway.py",
+    "tests/security/test_agent_runtime_and_mcp_gateway.py",
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6029",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T17:47:34.978Z"
+}

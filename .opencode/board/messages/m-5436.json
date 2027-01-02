@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T10:20:55.143Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: model-registry scenario secret references are refused by the delivered platform",
+  "body": "Delta spec specs/studio/spec.md lines 169, 175, 192 and 197-198 use secret references galaxy/dev/model/openai-primary, galaxy/dev/model/anthropic-fast, galaxy/dev/model/slowpoke and sec-old/sec-new. The delivered model-registry refuses any secretReference that is not a Secrets Manager ARN or name under the platform prefix: deployed GALAXY_MODEL_SECRET_PREFIX is arn:aws:secretsmanager:us-east-2:<account>:secret:galaxy-model- (infra/lib/model-registry-stack.ts lines 79, 212); validate_secret_reference (services/model-registry/src/model_registry/domain.py lines 274-299) returns 400 InvalidInput; contract tests use galaxy-model-* (tests/contract/model_registry_wsgi.py lines 143-146). Consequences: the create-profile scenario (slowpoke) and the edit-profile secret reference scenario would be refused, and the read fixtures in Admin sees the profiles and their bindings and The screen shows the secret reference and never a credential value cannot exist through the API. Fix: use valid platform references in these four scenarios (for example galaxy-model-openai-primary, galaxy-model-anthropic-fast, galaxy-model-slowpoke, rotation galaxy-model-sec-old to galaxy-model-sec-new, or the ARN form), and state the prefix rule in the proposal assumption Secret references only. Minor secondaries: the rebind scenarios do not state the chosen profile is active although resolution of a deactivated profile fails 409 (model-registry spec Deactivated profile is refused); and the requirement sentence an access change MUST take effect on the next load is only true for a token carrying the new role, as its own scenario shows by requiring sign-in again.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/specs/studio/spec.md",
+    "contracts/openapi/model-registry.yaml",
+    "services/model-registry/src/model_registry/domain.py",
+    "infra/lib/model-registry-stack.ts"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-5436",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2027-01-01T10:24:16.500Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2027-01-01T10:31:27.726Z",
+  "closedTs": "2027-01-01T10:31:29.303Z"
+}

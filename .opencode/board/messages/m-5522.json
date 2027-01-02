@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:19:24.845Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5495",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified resolved in the revised design.md (round 2): SessionCacheReset (apps/studio/src/lib/auth/SessionCacheReset.tsx) rendered in AppInner calls queryClient.clear() when useAuth().status === 'signedOut' and is a no-op for loading/signedIn; AuthContext and AuthStatus are exported (AuthProvider.tsx:43,57), AppInner is below AuthProvider and QueryClientProvider (App.tsx:18-33), and the installed @tanstack/query-core 5.108.9 QueryClient.clear() was confirmed at runtime to empty both the query and mutation caches; App.tsx, SessionCacheReset.tsx and sessionCache.test.tsx are in the file inventory and the Data ownership and Security sections are updated. No open action on this advisory; recorded in factory/threat-model.md §7 TM-2 and §10.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5522"
+}

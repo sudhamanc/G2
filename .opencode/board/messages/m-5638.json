@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:21:40.215Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: plan PASS from delivery-planner",
+  "body": "tasks.md revised per director decision m-5620 (option B, human-approved) and m-5598/m-5626, with all 30 tasks still present. Task 1.4 is ComponentIdentities only; task 6.4 carries the required ModelRegistryStackProps.agentRuntimeClientId, additive GALAXY_AUTH_AUDIENCE, its stack test and the additive galaxy.ts wiring together as the LAST infra task under coordinator turn-taking; task 1.3 now owns the generator unit tests in infra/test/agent-runtime-stack.test.ts (red-green); all /ping wording pins HTTP 200 {\"status\":\"Healthy\"} (global constraints, task 4.1 text+verify with fix-run note, runbook 8.2, deploy 9.2); no other build task depends on the model-registry audience so no other [after:] change was needed. Checks: openspec status tasks complete, strict validation passes, dispatch --build exits 0 with ready 1.3, 1.4, 2.3, 2.4, 3.1, 3.4 and deferred 3.3, 4.2, 5.1, 5.2, 5.3, 6.1, 6.2, 6.3, 6.4. Board: replied m-5636 and marked m-5571 fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "952a610f-e9b5-45ce-a021-eece17e0953e",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5638"
+}

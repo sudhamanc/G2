@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T13:06:16.495Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 2.4 gateway_client.py + adk_bridge.py",
+  "body": "Task 2.4 build handoff: new runtime/gateway_client.py (MCP streamable-HTTP client: initialize/notifications/tools/list/tools/call; tools/list cached 300 s per process; MCP-Protocol-Version 2025-03-26 header after negotiation; exact headers: Authorization M2M bearer, X-Galaxy-Caller-Token caller token header-only, X-Correlation-Id, X-Galaxy-Idempotency-Key side-effecting only; JSON-RPC error -> typed ToolError message '<component>: <category>' data {component,category,reason,field}; HTTP-status fallback and transport timeout/connection categories; default urllib transport; no token/session/body in logs) and runtime/adk_bridge.py (GatewayToolset(BaseToolset)+GatewayTool(BaseTool) from tools/list restricted to GALAXY_AGENT_TOOL_ALLOWLIST sorted, genai JSONSchema->FunctionDeclaration.parameters_json_schema conversion keeping closed additionalProperties, untrusted tool-output wrapper, typed error payload, App with ContextCacheConfig(1024,1800,10) and static_instruction injection, app name sample-agent / agent name sample_agent because ADK 2.17.1 requires a Python identifier). Tests: agents/sample-agent/tests/test_gateway_client.py (42) + tests/test_adk_bridge.py (27), 69 passed; package 625 passed; ruff check/format and mypy --strict src clean. Risky spots to check: (1) the MCP session handshake is inferred from the installed mcp 2.4.1 streamable-HTTP client and AWS docs (initialize -> Mcp-Session-Id header, notifications/initialized; stateless gateway without the header tolerated) and has not been run against the deployed gateway (VI-4/deploy smoke); (2) the bridge is a custom BaseToolset+BaseTool rather than FunctionTool closures because FunctionTool derives declarations from Python signatures and cannot express the gateway JSON schemas; (3) ADK 2.17.1 rejects hyphenated LlmAgent names, so the agent is sample_agent while the App is sample-agent; (4) ThreadLocal-free blocking tools/list call inside async get_tools (bounded 15 s, cached 300 s); (5) tool_descriptors/component mapping is not imported by gateway_client: call_tool takes an optional component for errors the gateway does not name (guard no_acting_user), so the gate must pass descriptor.component. Please verify the deterministic paths and the tool-surface/error-hygiene scenarios in 7.1 and 7.3.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/gateway_client.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/adk_bridge.py",
+    "agents/sample-agent/tests/test_gateway_client.py",
+    "agents/sample-agent/tests/test_adk_bridge.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5725",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:08.411Z"
+}

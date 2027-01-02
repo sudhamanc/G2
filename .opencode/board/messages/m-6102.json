@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T19:57:49.516Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: dispatched test to test-engineer",
+  "body": "Assigned: 5.1,5.2,5.3,5.4,5.5",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "0eb9322c-abb1-4802-8e07-535758e70814",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6102"
+}

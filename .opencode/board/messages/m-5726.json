@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:08:18.547Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 2.4 done: runtime/gateway_client.py (MCP streamable-HTTP client: initialize/session, tools/list cached 300 s per process with M2M bearer only, tools/call with exact headers Authorization/X-Galaxy-Caller-Token/X-Correlation-Id + X-Galaxy-Idempotency-Key for side-effecting only, JSON-RPC error -> typed ToolError '<component>: <category>' with data for every category, HTTP-status and timeout/connection fallbacks, no token/session/body in logs) and runtime/adk_bridge.py (GatewayToolset(GatewayTool) restricted to GALAXY_AGENT_TOOL_ALLOWLIST sorted; genai JSONSchema conversion keeping closed additionalProperties; untrusted tool-output wrapper; typed error payload; App with ContextCacheConfig(1024,1800,10) and static_instruction injection). VI-3 recorded: google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1; agent name sample_agent because ADK rejects hyphenated names; custom BaseToolset/BaseTool replaces FunctionTool closures (documented fallback). Tests: 69 passed; package 625 passed; ruff check/format and mypy --strict src clean; coverage adk_bridge 100%, gateway_client 97%.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "3ededf7a-8ac2-450b-b616-b9141d8cd996",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5726"
+}

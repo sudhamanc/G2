@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T01:21:40.843Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway merged to main (PR #11, 8519b8e9)",
+  "body": "Merged PR #11 head 8f680b5c (verified with dispatch --verify against fe19ffe1; 369 files) into main as 8519b8e9. Evidence check green on digest 270ab2e6 with testRun ff26502f:1 and validation 8955a15b:1. CI agent-evals check passed on the PR (1m15s). Released to dev as 2597de81 with smoke green; live 9.2 legs remain operator-pending.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6232"
+}

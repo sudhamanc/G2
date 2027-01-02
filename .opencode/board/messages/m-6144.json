@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T20:42:31.230Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "deploy report updated: harden-studio-shell-and-admin released to dev",
+  "body": "Updated openspec/changes/harden-studio-shell-and-admin/factory/deploy-report.md only. Records run fca3b184 release exit 0 at 62e5c848 (29 stacks UPDATE_COMPLETE), this stage re-run exit 0 with only in-place churn updates, fresh smoke pass exit 0, hosted runtime-config VITE_MODEL_REGISTRY_API_BASE_URL '/', six forwarded Studio paths TMF 401, admin deep links 200, cost and rollback guidance; task 7.2 admin sign-in checks pending for the operator with exact commands. Stale exit-3 narrative removed. Please check the report matches the runs and contains no secret value.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6144"
+}

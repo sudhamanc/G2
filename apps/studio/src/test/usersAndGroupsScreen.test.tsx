@@ -170,6 +170,7 @@ function studioClients(fake: IdentityFake): GalaxyStudioClients {
     serviceCatalog: catalogClientStub as unknown as GalaxyStudioClients['serviceCatalog'],
     orchestration: catalogClientStub as unknown as GalaxyStudioClients['orchestration'],
     identityAccess: fake.client,
+    modelRegistry: {} as unknown as GalaxyStudioClients['modelRegistry'],
   };
 }
 

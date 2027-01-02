@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:56:04.257Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec PASS from spec-validator",
+  "body": "PASS: revalidated the unchanged proposal and spec deltas (specDigest 8cfc2682) against docs/roadmap/full-platform.md after merging main at 547e0c58 (sourceDigest a1f9a6e0 before and after review). Row 8 demo value and Assumptions still establish the intended outcome; row 8 Writes still contains every path including infra/lib/agent-runtime and infra/test/capability-routing-stack.test.ts. Merged Studio changes coexist: Galaxy-dev-AgentRuntime among 31 stacks, 31-name pin, and model-registry GALAXY_AUTH_AUDIENCE includes agentRuntimeClientId. Counterexample refuted; all five axes supported. Advisory SV-14 on the unstated prior lifecycle state in one scenario.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "048055f7-077d-4b8f-abbc-a8af4fcf0bdf",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6149"
+}

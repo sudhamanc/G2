@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:11:51.130Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 2.1 delivered: auth.py (RS256-pinned JWKS verification, iss/exp/nbf/iat, token_use=access, API-Gateway audience semantics, kind=client iff sub==client_id, roles from cognito:groups only, verify_user_access_token User-only helper, PyJWKClient cache_keys+cooldown_duration=60, AuthConfig.from_env, no galaxy_common import) and tests/test_auth.py (41 tests, auth.py 100% lines). TDD staged red-green observed; pytest tests/test_auth.py 41 passed, pytest tests 56 passed, ruff check and format clean, mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "5a1330a7-b174-463c-9567-32d06c66e4fb",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5615"
+}

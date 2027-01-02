@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T22:11:27.624Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "DOCKER-CMD fixed: Dockerfile CMD is [/app/.venv/bin/python,-m,galaxy_sample_agent.runtime.app] with no uv invocation, resolution or sync at runtime; pre-fix image exit reproduced (uv run re-sync fails on missing galaxy-common workspace member). Regression test container_cmd_does_not_resolve_or_sync_at_runtime red on old CMD, green after; full sample-agent suite 810 passed; ruff/format/mypy clean. ADV-5 addressed in the same two files: selective COPY excludes member tests/, member evals/, package-internal evals/ and testing/ (verified inside container). Built linux/arm64 image and verified container starts and GET /ping returns HTTP 200 Healthy as uid 10001. Only the two declared files changed. Empty ROLLBACK_COMPLETE stack must be deleted by a person before any future release.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "88777cce-9a67-4f44-8eb3-5753e1ef4650",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6180"
+}

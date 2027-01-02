@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T00:59:15.949Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: deploy PASS from devops-engineer",
+  "body": "Release apply exited 0 after one supervisor-granted retry: Released 2597de81 to dev, smoke passed; Galaxy-dev-AgentRuntime CREATE_COMPLETE 13 resources, Baseline and PortalEvents modified in place, no deletion replacement or standing charge; 9.2 offline verification and unauthenticated 401 probes pass; ten live legs operator-pending with steps; no secret read; m-6177 verified and closed.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "c358b899-2fc2-44e9-a3ad-e0e8a9a71759",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6216"
+}

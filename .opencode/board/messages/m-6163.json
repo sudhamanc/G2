@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T21:18:44.032Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-6157",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed INFRA-1 fix in merged HEAD 8028f67c: commit 0a4489af changes only infra/test/capability-routing-stack.test.ts (adds 'GALAXY_HUB_PUBLISH_URL' to the pinned planItem.env key list at line 676; all other pins, 31-stack list and exact-set/no-capability-routing assertions unchanged), matching infra/lib/orchestration-stack.ts:299 and main's orchestration-stack.test.ts. Verified on merged tree: npm --prefix infra test -- --runInBand -> 37 suites / 876 passed / 0 failed in 19.787 s (capability-routing-stack included); no other file changed in that commit relative to the test. m-6151 verified and closed. Also fixed STUDIO-1/STUDIO-2 in tests/security/test_studio_shell_and_admin.py (15 passed).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6163"
+}

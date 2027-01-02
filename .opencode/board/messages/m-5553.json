@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T11:35:46.146Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.1: packages/agent-tracing additive metadata + cache usage",
+  "body": "Changed: adk.py adds AgentRequestContext.metadata (Mapping[str, str] | None = None) merged into propagate_attributes metadata alongside correlation_id/order_id/model_profile (canonical keys win); new usage.py adds CacheUsage and cache_usage_from_litellm normalising prompt_tokens_details.cached_tokens, cache_read_input_tokens, cache_creation_input_tokens, prompt_tokens/input_tokens (explicit cache_read_input_tokens wins over nested cached_tokens; ratio 0.0 when input tokens are 0); __init__.py re-exports CacheUsage and cache_usage_from_litellm at package root (deliberately not added to __all__ because delivered tests/test_skeleton.py pins that list, and the task requires delivered tests green unchanged); tests/test_adk_scope.py and new tests/test_usage.py. Checks: uv run --directory packages/agent-tracing pytest tests -q (98 passed), ruff check ., ruff format --check ., mypy --strict src all clean. Check: metadata=None emits byte-identical delivered metadata set; metadata merge keeps canonical keys; all four usage shapes and zero-input ratio; package-root export imports.",
+  "refs": [
+    "packages/agent-tracing/src/galaxy_agent_tracing/adk.py",
+    "packages/agent-tracing/src/galaxy_agent_tracing/usage.py",
+    "packages/agent-tracing/src/galaxy_agent_tracing/__init__.py",
+    "packages/agent-tracing/tests/test_usage.py",
+    "packages/agent-tracing/tests/test_adk_scope.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5553",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:43:54.875Z"
+}

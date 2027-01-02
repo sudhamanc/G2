@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:23:24.947Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Task 2.5 complete: added apps/studio/src/test/adminCommands.test.ts (45 tests) covering (a)-(j): one UUID Idempotency-Key per submission; 503/network keeps key and Retry re-sends same body with same key for role create/update, profile create/update, agent bind/rebind; edit-after-503 clears pending and mints new key; 400/409 and success clear key; activate/deactivate key modelled per profileId|action and reused on retry; connectivity test no key/no body/no invalidation; exactly one binding-change request per save and none on dismiss; three PATCHes merge-patch; keys never persisted/rendered/logged; expectList/expectRecord reject non-JSON 200 with staleTime 0/refetchOnMount always/no refetchInterval; onSettled invalidation on refusal; duplicate key returns original result. TDD red observed on the first (d) assertion: calling useActivateModelProfile twice without a caller key produced two different UUIDs (expected 'ca6b2042...' to be 'da7c392b...'); per design the confirmation state holds the key per profileId|action and the hook reuses the caller supply, so final tests model the confirmation key area and pass supplied keys; screen-level confirmation key is covered by task 2.3's modelRegistryScreen.test.tsx. Checks passed: focused test 45/45, lint, typecheck, full Studio test 31 files/691 tests (siblings 2.3/2.4 landed and green), build. Playwright e2e flow SKIP: tests/e2e/studio-shell-and-admin.spec.ts is owned by test-engineer task 5.4 and not yet authored; review-request thread m-5737 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "21284f79-cb71-4b97-8029-20d116079465",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5738"
+}

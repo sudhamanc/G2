@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:25:10.364Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: demo plan check reads the plan read's embedded job[]; processFlowSpecification expect block removed; no added API call",
+  "body": "Resolves the HLD Open Question on the demo: the new site/state assertions read the embedded job[] from the existing _read_plan (GET /processFlow/{id}) via _plan_jobs, not GET /job?siteId=, because the script already fetches that payload at this step and adds no request (row-9 request budget unchanged). Script edits: remove the processFlowSpecification expect block at scripts/demo-walking-skeleton.py:2933-2938; keep plan active/state, item count 12, observed_pairs == expected_pairs over MAIN_ORDER_SITE_LIST x PATTERN_STEP_IDS, patternId/patternVersion; add a job-state membership assertion against the delivered item-state vocabulary (states advance during the run, so membership is asserted here and completed is asserted in the main-order leg). Docs: wire-walking-skeleton-demo.md line 404 PASS line replaced; dry-run siteId:null lines stay; runbook line 231 gains the sites; new docs/demo/bind-plan-items-to-their-site.md. See design.md Detailed design §13.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/design.md",
+    "scripts/demo-walking-skeleton.py",
+    "docs/demo/wire-walking-skeleton-demo.md",
+    "docs/runbooks/walking-skeleton-demo.md"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5531"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:07:31.138Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F10: two Powertools warnings in sample-agent suite; metrics singleton not isolated",
+  "body": "Advisory, non-actionable. pytest emits two PowertoolsUserWarning: Dimension 'FallbackProfile' has already been added (test_entrypoint__unresolvable_fallback_profile_reports_both_profiles and test_entrypoint__failed_fallback_reports_both_profiles) because test_entrypoint.py:926 patches only entrypoint._metrics while model._metrics is the process singleton. The test-report suite table does not record the warnings. Patch/clear model._metrics and audit._metrics in the fixture and record warnings. See review-code.md F10.",
+  "refs": [
+    "agents/sample-agent/tests/test_entrypoint.py",
+    "agents/sample-agent/tests/test_model.py",
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6002"
+}

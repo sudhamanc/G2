@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:06:37.862Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: plan PASS from delivery-planner",
+  "body": "Plan correction only; no code touched. Task 2.1 now declares apps/studio/src/components/AdminScreenFrame.tsx, apps/studio/src/components/RefusalBanner.tsx and the component test apps/studio/src/test/adminComponents.test.tsx, with the specs for both components per design > UI > File inventory / Rendering conventions (AdminScreenFrame: title, description, testId = <screen>-screen, children hosting the loading/empty/error/refusal/data slots; RefusalBanner: role=alert, props prefix/reason/message/correlationId, renders data-testid <prefix>, <prefix>-reason, <prefix>-message, <prefix>-correlation-id for role-form-error, model-profile-form-error, agent-binding-form-error, model-registry-state-error, model-registry-test-error, server strings as React text children only, no dangerouslySetInnerHTML), and its verify names adminComponents.test.tsx alongside roleDefinitionsScreen.test.tsx. Dependencies updated: 2.2 [after: 1.1, 1.2, 1.4, 2.1], 2.3 [after: 1.1, 1.2, 1.4, 2.1, 2.2], 2.4 [after: 1.1, 1.2, 1.4, 2.1]; 2.1 stays [after: 1.1, 1.2, 1.4] and 2.5 already carried 2.1 ([after: 1.2, 1.4, 2.1, 2.2]). Nothing else in tasks.md changed (task order, owners, other tasks, Global constraints, Review focus untouched). npx openspec validate harden-studio-shell-and-admin --strict passes. Dispatch exits 0: ready = 2.1 (frontend-developer; targets AdminScreenFrame.tsx, RefusalBanner.tsx, test/adminComponents.test.tsx, the three role-definitions files, test/roleDefinitionsScreen.test.tsx) and 4.2 (devops-engineer; four infra files, still held by the supervisor); deferred = 2.2, 2.3, 2.4, 2.5, 3.1, 3.2. No remaining risk in this revision.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "efed6712-4257-4435-9a80-43700e4e45be",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5612"
+}

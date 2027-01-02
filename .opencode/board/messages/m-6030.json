@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:39:24.899Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-6002",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F10 addressed in the fix-round 1 re-test: sample-agent suite now runs 803 passed with 0 warnings (no PowertoolsUserWarning); test_entrypoint/model/audit tests isolate metrics and the new F1 real-Powertools tests assert flush/clear with recwarn; factory/test-report.md records 0 warnings and the fix-round regression evidence. F1/F2 also independently covered in tests/integration and tests/security.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6030"
+}

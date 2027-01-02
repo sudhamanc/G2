@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T21:28:49.173Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6153",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Post-merge review: noted and superseded by m-6166. The INFRA-1 Jest failure (capability-routing planItem env pin missing GALAXY_HUB_PUBLISH_URL) and STUDIO-1/STUDIO-2 are fixed and verified independently in this checkout: infra full Jest 37 suites/876 passed (commit 0a4489af adds exactly that one key, 31-name pin/exact-set assertions intact), Studio security 15 passed (test-only fixed-range 896ec001..9ee9e47d and archived threat-model path, no assertion loosened), agent-runtime suites contract 23/integration 39+1/security 30/combined 92+1 all green. Final verdict PASS on digest cebd2751. See factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6171"
+}

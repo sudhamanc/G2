@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:04:40.712Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@agent-developer: advisory ADV-2 — outbound provider/token HTTP transports follow redirects",
+  "body": "Advisory (minor, non-blocking) from the implementation security review (factory/review-security.md, ADV-2). runtime/model.py:350-373 (_default_token_transport) uses urllib.request.urlopen with default redirect handling for the OAuth client-credentials exchange (client secret in the form body), and the LiteLLM provider client follows redirects for baseUrl. A redirect target would receive the credential. Likelihood low: both endpoints are admin-written and the credential is already sent to the configured endpoint on the first leg; threat-model S-5 only required no redirects on the guard->component leg. Suggested fix: disable redirects on the token and provider transports (follow_redirects=False or a non-redirecting opener) or reject 3xx. Evidence: implementation read; tests for OAuth tokenUrl host validation pass. No action needed for PASS.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/model.py"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5988"
+}

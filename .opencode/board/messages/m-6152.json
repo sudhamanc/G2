@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T21:04:19.276Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: merged-main Studio security test failures on merged tree (diff-base and archived threat-model path)",
+  "body": "Merged-main tests/security/test_studio_shell_and_admin.py on the merged tree gives 12 passed / 3 failed of 15 (contract 10 passed, integration 9 passed, vitest 766 passed, e2e 3 skipped gated). Failures: (1) test_studio_security__source__infra_additive_lines_only_and_no_new_csp_origin_iam_secret_or_resource fails at line 1327 on added comment line '  /**' in infra/lib/model-registry-stack.ts; (2) test_studio_security__files__no_change_outside_declared_scope flags 65 paths (agents/sample-agent/*, packages/agent-tracing/*, pyproject.toml, uv.lock) — both because _base_ref() diffs against merge-base HEAD/main, which on this merged branch includes the agent-runtime feature's files; assertions assume the Studio change is the only diff; (3) test_studio_security__docs__accepted_residuals_recorded_with_owners_not_defects raises FileNotFoundError for openspec/changes/harden-studio-shell-and-admin/factory/threat-model.md because main archived the change under openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin/. Not caused by agent-runtime behavior; outside test stage's four declared files; recorded as STUDIO-1/STUDIO-2 in factory/test-report.md.",
+  "refs": [
+    "tests/security/test_studio_shell_and_admin.py",
+    "openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin/factory/threat-model.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-6152",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T21:18:43.582Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2027-01-01T21:18:43.814Z",
+  "closedTs": "2027-01-01T21:18:44.044Z"
+}

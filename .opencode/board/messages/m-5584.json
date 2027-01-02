@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T11:53:34.584Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.1 seeded admin system role ready for verification",
+  "body": "Task 4.1 complete. Files: infra/lambda/seed/src/galaxy_seed/seed.py (ADMIN_ROLE = 'admin', ADMIN_ROLE_DESCRIPTION = 'Platform administrator — sees all customers and all admin APIs.', store.ensure_system_role(ADMIN_ROLE, ADMIN_ROLE_DESCRIPTION) beside the customerProjectManager get-or-create), infra/lambda/seed/src/galaxy_seed/store.py (SeedStore protocol + DsqlSeedStore.ensure_system_role: insert when absent via get_or_create_role(is_system=True); existing non-system row converged with one parameterized UPDATE identity_role SET is_system = true, description = %s WHERE name = %s AND is_system = false; get_or_create_role unchanged/insert-only), infra/lambda/seed/tests/test_seed.py (FakeStore.ensure_system_role + role_updates, FakeDsqlConnection/Cursor doubles, 6 new tests: admin row is_system true + canonical description, rerun inserts one admin row, existing non-system admin row corrected while another non-system role untouched, DSQL insert/correction/system-row-untouched SQL assertions; delivered customerProjectManager assertions kept green). Risky spots to check: (1) correction scoped to the named role and is_system = false only, one parameterized statement, no string-built SQL in the diff; (2) no new Cognito group, user, identity_user_role row, migration, resource, IAM or secret; (3) re-run idempotent (one row, no second insert/correction); (4) DsqlSeedStore.ensure_system_role runs a SELECT id, is_system before routing to insert vs UPDATE. Checks run this checkout: uv run --directory infra/lambda/seed pytest tests -q (21 passed, red run was 7 failed / 14 passed before implementation), ruff check . PASS, ruff format --check . PASS, mypy --strict src PASS (mypy on tests is outside the configured package scope and has pre-existing import-untyped/dict-item errors; the new DsqlSeedStore test import adds one import-untyped of the same pre-existing class).",
+  "refs": [
+    "infra/lambda/seed/src/galaxy_seed/seed.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5584",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:09.215Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:08.571Z"
+}

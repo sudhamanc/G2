@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T12:49:46.201Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.3 (revised): generator unit tests in infra/test/agent-runtime-stack.test.ts",
+  "body": "Added infra/test/agent-runtime-stack.test.ts with 31 generator unit tests in six describe blocks (allowlist resolution by operationId and method+path exact template, header params never tool inputs, parameters subset/rejection; description composition/truncation <=4000 with ellipsis and override; cycle-safe $ref inlining, allOf/oneOf/anyOf flattening with required intersection and closed additionalProperties; real-contract emitted documents with no oneOf/anyOf/allOf/$ref, no unlisted operations, operationId = tool name incl list_my_notifications override, closed five-property notifications schema, updateProductSpecification path id + flattened closed application/json body, sizes <=32768 and deterministic output; canonical ordering; duplicate tool name throw; CLI --out/--servers-url/--manifest 23 PM tools/descriptor mapping/missing operation exit 1/bad args exit 2). The three generator modules are unchanged. Red observed genuinely: gateway-spec.ts temporarily replaced in the working tree by a stub that preserves the exported types and throws 'gateway-spec: not implemented (TDD red stub)' (modules backed up, never committed), npm --prefix infra test -- --runInBand test/agent-runtime-stack.test.ts failed 30 of 31; modules restored byte-identical (cmp) and the same command passed 31/31. Typecheck and eslint clean. Risky spots to check in 6.1/7.1: CLI summary shape ({targets:[{document,inlinePayload,inlinePayloadBytes,tools:[{toolName,operationId(=toolName),sourceOperationId,method,path,description,inputSchema,sideEffecting?,requiresUserConfirmation?}]}]}); test file runs process.chdir(REPO_ROOT) around CLI tests to resolve contracts relative to repo root; task 6.1 extends this same file with AgentRuntimeStack assertions after 1.3.",
+  "refs": [
+    "infra/test/agent-runtime-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5684",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:43:59.626Z"
+}

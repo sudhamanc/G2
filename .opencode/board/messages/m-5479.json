@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T10:56:09.040Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD-1: grouped navigation from one module; RoleGate [admin] per screen; lazy admin routes",
+  "body": "Detailed design section appended to design.md. Navigation entries/areas live in a new apps/studio/src/lib/navigation.ts (NAV_AREAS, canSeeEntry) with a literal NavAddress union so <Link to> type-checks; lib/roles.ts adds only ADMIN_ROLES = [ROLES.admin]. Each new screen is exported already wrapped in the delivered RoleGate roles={ADMIN_ROLES}, so a gate miss renders the delivered AccessRefused (testid access-refused) and zero requests are issued. The three routes (/admin/roles, /admin/model-registry, /admin/audit) use lazyRouteComponent (verified exported by @tanstack/react-router 1.171.0) with per-route pendingComponent: RouteLoading so the loading skeleton draws during the chunk load; all delivered routes/screens are untouched. Alternatives rejected: per-screen ad hoc role checks (drift), sticky hidden routes (spec requires direct addresses), React.lazy without a pendingComponent (no skeleton).",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5479"
+}

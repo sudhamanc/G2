@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:40:53.054Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched build to agent-developer",
+  "body": "Assigned: 2.2",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "306437f5-f457-451e-9a5d-4b042d4ae4e5",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5563"
+}

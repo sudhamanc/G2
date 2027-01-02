@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T21:19:17.594Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: test PASS from test-engineer",
+  "body": "STUDIO-1 and STUDIO-2 fixed in tests/security/test_studio_shell_and_admin.py only (digest b494ac02). STUDIO-1: _base_ref merge-base-HEAD-main logic replaced by the Studio change's fixed commit range 896ec001..9ee9e47d for _changed_paths/_added_lines. STUDIO-2: threat model read from openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin/factory/threat-model.md. No assertion deleted, skipped or loosened. Suite 15 passed on merged HEAD 8028f67c; ruff clean; strict validation valid. m-6152 closed; m-6157 handled; INFRA-1 verified infra full suite 876 pass. Owner check: no whole-checkout-vs-main comparisons in our own agent-runtime tests. Advisory ADV-AGENT-ORDER on an exploratory contract+integration combined run (pre-existing shared Powertools buffer injection in the integration EMF test, outside scope).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "d18e1ff4-a9bf-47f4-9ae0-40a04be71adc",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6164"
+}

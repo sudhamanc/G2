@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T22:22:01.625Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F15 (nit, ADV-5 residual): packages/agent-tracing tests and ad-hoc build caches in the runtime image",
+  "body": "Advisory nit, non-actionable. The DOCKER-CMD fix trimmed agents/sample-agent (tests/evals/internal evals/testing absent — verified in the image), but the Dockerfile still has COPY packages/agent-tracing/ ./packages/agent-tracing/, which lands packages/agent-tracing/tests (and README) in the image; with no root .dockerignore an ad-hoc docker buildx from a developer checkout also copies untracked .coverage/.mypy_cache/.ruff_cache (observed in galaxy-sample-agent:test-95ed03c0). The deployed CDK asset excludes the caches via RUNTIME_ARTIFACT_EXCLUDES but not packages/agent-tracing/tests. No functional or secret impact. Optional hardening: selective COPY of packages/agent-tracing/pyproject.toml + src/ and a root .dockerignore. See review-code.md F15.",
+  "refs": [
+    "agents/sample-agent/Dockerfile",
+    "infra/lib/agent-runtime-stack.ts"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6188"
+}

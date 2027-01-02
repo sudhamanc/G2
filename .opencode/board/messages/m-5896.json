@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:30:06.876Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5881",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security review complete: PASS. Report at openspec/changes/harden-studio-shell-and-admin/factory/review-security.md (scope + digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534 unchanged before/after; test receipt a429dd3c-d203-401e-9728-7f763cf5e54e:1). Independently verified V-1..V-18 against delivered code: RoleGate wraps all three admin screens with zero requests on miss; no live dangerouslySetInnerHTML/URL-from-server-text; tokens in memory only and no storage/console logging; secret reference plain-text with no credential field and sentinels absent from responses/audit/events/logs; Idempotency-Key on the 8 commands and absent on the connectivity test; 403 clears only the admin prefix; dev proxy guard rejects all bad targets and never echoes raw; infra diff additive (connect-src [signIn] unchanged, no new origin/IAM/secret/resource, new behavior CACHING_DISABLED/HTTPS_ONLY/ALL_VIEWER); seed admin role is_system=True via parameterized convergence UPDATE. Ran in this checkout: security 15 passed, seed 21 passed, infra 22 passed, npm audit root/studio 0 vulns. Accepted residuals R1/TM-3, R2, R3, R5, R6 and the ui-kit Dialog.Trigger follow-up recorded with owners. One advisory minor F-1 (owner frontend-developer): adminNavigation.test.tsx:379 is a nondeterministic jsdom window.scrollTo flake, now reproducible in the full parallel Studio run (2 of 3 runs); no security assertion affected. No blocker or major. The security suite assertions are non-vacuous and the residual/owner record is accurate.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5896"
+}

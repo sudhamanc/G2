@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:28:27.681Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Re-validated the corrected proposal and both spec deltas against docs/roadmap/full-platform.md row 8 and Assumptions, the confirmed requirements baseline, AGENTS.md §2.5/§3/§5/§7/§8.7, the architecture brief and the delivered product-catalog, model-registry, identity-access, notifications and project-management specs/contracts. SV-01..SV-05 verified corrected. Two new contradictions with delivered records block PASS: (SV-06) the notifications spec requires a scoped read-only agent tool whose AgentCore Gateway registration the archived add-notification-service records assign to this exact change, yet the proposal and ai-agents delta contain no requirement, scenario or delivery item for registering list_my_notifications; (SV-07) the ai-agents requirement that every operation of an onboarded component's API contract becomes a gateway tool contradicts the delivered curated tool surfaces (notifications: allowlist exactly GET /notification; project-management: 23-tool manifest out of ~91 contract operations, releaseView M2M-only deliberately not an agent tool). Minors SV-08 (project-management 'project read tool' precondition uses a tool absent from the delivered 23-tool manifest; gateway-inbound service identity wording vs delivered authMode callerToken) and SV-09 ('shared package' landing option outside row 8 Writes). specDigest and sourceDigest unchanged before and after review and equal to the assignment.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "cf28b172-549c-4b55-a4c5-c08a8ea75636",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5253"
+}

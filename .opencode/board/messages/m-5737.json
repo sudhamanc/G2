@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T13:22:03.282Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.5 admin command idempotency lifecycle test ready for verification",
+  "body": "Task 2.5 complete: apps/studio/src/test/adminCommands.test.ts (45 tests) covers cases (a)-(j) over roleDefinitionsQueries, modelRegistryQueries and the RoleFormDialog / ModelProfileFormDialog / AgentBindingDialog lifecycles: same-key 503 and network retry with identical body; edit-after-503 mints a new key; 400/409 and success clear the key while 503/network keep it; profile activate/deactivate key modelled per profileId|action and reused on retry; POST /modelProfile/{id}/test sends no Idempotency-Key and no body; exactly one binding-change request per save and none on dismiss; the three PATCHes send application/merge-patch+json; keys never persisted, rendered or logged (recording storage double + console spies); expectList/authored record guard reject non-JSON 200 and list queries use staleTime 0 / refetchOnMount always with no refetchInterval; every mutation invalidates its list key in onSettled on refusal; duplicate submission with the same key returns the original result. Key assertions compare recorded request headers from the shared fake calls log, never hook internals. Risky spots to check: (1) the (d) confirmation key area is modelled in the test because the screen key ref is task 2.3's (its modelRegistryScreen.test.tsx now covers the real confirmation); (2) the (h) test installs a recording localStorage/sessionStorage double because jsdom leaves storage undefined on Node 22; (3) dialog harnesses use createElement (file is .ts, no JSX). TDD: first red asserted the hook holds the per-profileId|action key when the caller omits it and failed (fresh UUID per call); final tests drive the hook with the confirmation's caller-supplied key. Checks run from checkout root: npm run test -w apps/studio -- src/test/adminCommands.test.ts (45 passed), npm run lint -w apps/studio PASS, npm run typecheck -w apps/studio PASS, npm run test -w apps/studio (31 files/691 tests) PASS, npm run build -w apps/studio PASS. Playwright e2e flow remains task 5.4.",
+  "refs": [
+    "apps/studio/src/test/adminCommands.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5737",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:14.767Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:16.121Z"
+}

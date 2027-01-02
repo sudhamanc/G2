@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T17:07:30.339Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F4: replay predicate also covers component 503/504 and gateway 503/429",
+  "body": "Advisory, non-actionable. entrypoint.py:130 replays a confirmed side-effecting call when the normalised category is timeout or unavailable, which includes component 504/503 and gateway 503/429 responses (error_map.py:59-69), not only transport timeout/connection error as design Retries states. Safe by idempotency key but an extra write attempt to an unavailable component. Tag transport-origin errors and replay only on that; add a no-replay test for component unavailable/timeout. See review-code.md F4.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py",
+    "agents/sample-agent/src/galaxy_sample_agent/gateway_guard/error_map.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5996"
+}

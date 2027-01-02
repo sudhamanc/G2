@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:56:04.127Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: threat-model PASS from security-reviewer",
+  "body": "PASS with eight non-blocking advisory minors. The threat model covers assets and data classification, all new/changed trust boundaries and entry points, attacker capabilities, full STRIDE analysis with design coverage, Galaxy-specific checks, the VI-1 interceptor Authorization fail-closed and fail-open analysis with verification hooks H-1..H-10, the new runtime M2M identity and its read-only boundary, and residual accepted risks R-1..R-14. Verified against delivered code: admin permits are User-only and readModelRegistry admits Client, model-registry handlers authorize and record denials, component audiences exclude the runtime client, componentM2mClientIdList derives from PUBLISHER_REGISTRY only, the provisioner writes the secret straight to Secrets Manager and returns only the client id, notifications GET /notification is owner-scoped and product-catalog reads are auth-only while mutations Cedar-gate with environment. No required mitigation missing from the design. Highest residual risks: R-1 (a holder of the runtime M2M secret plus a valid user token can call tools/call at the gateway without the runtime confirmation gate; component Cedar still enforces the user) and R-3 (provider baseUrl SSRF check is literal-only, admin-controlled input).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "47385188-1924-40c3-855b-0fd26e0c1f16",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5477"
+}

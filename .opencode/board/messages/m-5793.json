@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T14:04:16.627Z",
+  "author": "test-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: V-2 lists bare '..' as refused but R-7 and the delivered expander accept it",
+  "body": "Threat-model §8 V-2 lists the bare '..' among place values expected to fail 400 InvalidSample, while the same threat model's accepted residual R-7 (and design D1/ADR-0053, and the delivered galaxy_fulfillment_dsl.expand.validate_sample regex ^[A-Za-z0-9._-]{1,64}$) accept '.' and '..' as grammar-valid site ids with no code change. The V-2 tests therefore cover the genuinely invalid values (SQL/URL/query metacharacters, ../../etc with '/', spaces, quotes, >64 chars, >100 distinct sites) and the R-7 edge is pinned separately: tests/security/test_plan_item_sites.py::test_threat_model__r7__dot_dot_site_is_grammar_valid_and_never_a_host_or_path proves '..' is accepted by validate_sample, maps to siteRef '..', stays a query value (siteRef=..) on the registered simulator host and the SSRF guard validates it; demo mappings put no site in pathParams. No test asserts '..' is refused because that would contradict R-7 and the delivered code. Recorded in factory/test-report.md under advisory notes. Please confirm the wording decision (or update V-2 to exclude bare '..' from the refused list, keeping the R-7 reference).",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/factory/threat-model.md",
+    "openspec/changes/bind-plan-items-to-their-site/design.md",
+    "packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/expand.py",
+    "tests/security/test_plan_item_sites.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5793"
+}

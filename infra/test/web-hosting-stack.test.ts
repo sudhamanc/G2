@@ -36,6 +36,7 @@ const buildTemplate = (portalLiveChannelUrl?: string): Template => {
       orchestration: api('orchestration'),
       productCatalog: api('products'),
       serviceCatalog: api('services'),
+      modelRegistry: api('model-registry'),
     },
     eventHubApiEndpoint: EVENT_HUB_API,
     ...(portalLiveChannelUrl !== undefined ? { portalLiveChannelUrl } : {}),
@@ -174,6 +175,7 @@ test('each app forwards only the API paths it calls', () => {
   expect(paths('Studio')).toEqual([
     '/tmf-api/event/*',
     '/tmf-api/identityAccessManagement/*',
+    '/tmf-api/modelRegistryManagement/*',
     '/tmf-api/processFlowManagement/*',
     '/tmf-api/productCatalogManagement/*',
     '/tmf-api/productOrderingManagement/*',
@@ -360,13 +362,14 @@ test('upload is refused from another site: the documents bucket accepts browser 
 }, 300_000);
 
 const PUBLIC_RUNTIME_CONFIG: Record<(typeof APPS)[number], Record<string, string>> = {
-  // Studio calls identity-access and the event hub same-origin through the Studio distribution.
+  // Studio calls identity-access, the event hub and the model registry same-origin through the Studio distribution.
   Studio: {
     VITE_COGNITO_DOMAIN: SIGN_IN,
     VITE_COGNITO_CLIENT_ID: WEB_CLIENT_ID,
     VITE_PRODUCT_ORDERING_API_BASE_URL: '/',
     VITE_IDENTITY_ACCESS_API_BASE_URL: '/',
     VITE_EVENT_HUB_API_BASE_URL: '/',
+    VITE_MODEL_REGISTRY_API_BASE_URL: '/',
   },
   Portal: {
     VITE_COGNITO_DOMAIN: SIGN_IN,

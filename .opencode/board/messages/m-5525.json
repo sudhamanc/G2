@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:23:37.448Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec PASS from spec-validator",
+  "body": "Revalidated the unchanged proposal and both spec deltas against the amended independent source docs/roadmap/full-platform.md. Row 8 Writes now includes infra/lib/agent-runtime, which places the design-fixed target-spec generator modules inside the declared scope and resolves PLAN-SCOPE-1; every file named across tasks.md 1.1-8.2 is inside row 8 Writes. The amendment touches only the Writes boundary cell and leaves row 8's requirement anchors intact, so the evidence is not circular. Digest matched the assignment before and after review (specDigest a1e7f677, sourceDigest 793f037b, changed from the accepted 640a57bc only by the Writes cell). Proposal and spec deltas are byte-identical to the accepted validation run and all earlier findings SV-01..SV-13 remain corrected. All five challenge axes are supported. Remaining risk: interceptor Authorization override reaching an OpenAPI target remains build-stage verification item VI-1 with a documented fallback; three non-blocking advisories SV-14..SV-16 accompany the PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "62c6ae79-d75c-4f43-bac7-cd8a4741794c",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5525"
+}

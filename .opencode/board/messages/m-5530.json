@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:25:10.368Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: no DDL, IAM, config or error-code change; write-once confirmed; vendor 400 to fallout carries failureCode null as delivered",
+  "body": "Confirmed against base 8e2f56b6: no migration, no index, no DDL (orchestration_plan_item.site_id text nullable from migration 0002; orchestration_manual_task.site_id text nullable from 0026); insert_item is the only writer of site_id and no repository UPDATE names it (repository.py:562 site_id = %s is a _ITEM_LIST_CONDITIONS WHERE filter, not an update map); _run_amend refreshes only input_fingerprint and input_values. IAM/config unchanged per function (router: dsql, verifiedpermissions:IsAuthorized, dynamodb 5 verbs, lambda:SendDurableExecutionCallbackSuccess/Failure, secretsmanager:GetSecretValue, ssm:GetParameter; coordinator adds lambda:InvokeFunction on the plan-item live alias and SQS consume on the three queues+DLQs; plan-item durable: dsql, own live-alias InvokeFunction, m2m secret, AWSLambdaBasicDurableExecutionRolePolicy; sweeper: dsql, live-alias InvokeFunction, m2m secret, ssm:GetParameter); no new secret. Error model: 403/404/400 TMF Error unchanged; a no-site item gets vendor 400 siteRef is required -> hub target-4xx retryable false -> _handle_fallout: one transaction with item fallout, one fallout task (failureReason = redacted hub message, failureCode null on the delivered _make_fallout path, attempts), one PlanItemFalloutEvent, audit, then wait-for-operator; retry repeats the refusal, no automatic loop. MCP, agents, UI none. See design.md Detailed design §3, §4, §5, §7-§11.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/design.md",
+    "services/orchestration/src/orchestration/repository.py",
+    "services/orchestration/src/orchestration/item_execution.py",
+    "infra/lib/orchestration-stack.ts"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5530"
+}

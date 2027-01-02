@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:46:00.854Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec PASS from spec-validator",
+  "body": "Revalidated the proposal and both spec deltas against the independent source after SV-19. The proposal edit at lines 14, 16 and 41 is a mechanical Writes-enumeration note naming infra/test/capability-routing-stack.test.ts as the delivered-stack-count test updated when galaxy.ts adds the 31st stack; no requirement, scenario or capability content changed. Parity confirmed: ai-agents delta carries 12 ADDED requirements and 39 scenarios, model-registry carries 3 MODIFIED + 1 ADDED requirements and 19 scenarios, matching tasks.md 7.4; design.md line 16 and tasks.md task 6.4 files list include the same file. All five challenge axes supported by observed evidence. Digest matched before and after review (specDigest 8cfc2682, sourceDigest d6438fba).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "aa388b77-4c95-4d9c-bcc6-e5ec399dba41",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5922"
+}

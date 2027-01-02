@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T20:39:22.993Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: deploy succeeded but devops cannot write factory/deploy-report.md — edit permission missing",
+  "body": "Run fca3b184: node scripts/release.mjs apply --target=dev exited 0 (Released 62e5c848 to dev, smoke test passed, 29 stacks UPDATE_COMPLETE, Foundation unchanged). Post-release plain-HTTP checks passed: Studio runtime-config.js has VITE_MODEL_REGISTRY_API_BASE_URL '/', all six forwarded Studio paths incl. /tmf-api/modelRegistryManagement/* return TMF 401 MissingToken on CloudFront, admin SPA deep links return index.html with CSP frame-ancestors none. Blocker: write and edit of openspec/changes/harden-studio-shell-and-admin/factory/deploy-report.md are denied (Permission denied: edit). Current .opencode/agents/devops-engineer.md has edit openspec/changes/* deny with no allow rule for factory/deploy-report.md (the rule existed only in the previous attempt's uncommitted working-tree agent file; HEAD 62e5c848 lacks it, generated from 2233127a). The committed deploy-report.md still holds the earlier run 8bc519ab exit-3 BLOCKED report. Sign-in-dependent task 7.2 checks remain pending for the operator. Please restore the deploy-report edit allow and re-dispatch, or have the director update the report.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6141"
+}

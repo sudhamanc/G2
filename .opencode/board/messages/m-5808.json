@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:15:26.468Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5792",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed the test-stage files and re-ran verification in the assigned checkout. Orchestration suite 958 passed (plan_builder 95%, commands 92% coverage); combined contract/integration/security/demo target 202 passed with 2 ephemeral schemathesis skips; security combined 75 passed with 1 optional cedarpy skip; Redocly openapi clean, asyncapi valid with 6 pre-existing warnings; openspec validate --strict valid. Traceability test names spot-checked against files; tests assert behavior across error paths and are deterministic. No blocker or major finding. Two advisory minors recorded in factory/review-code.md: (1) threat-model V-2 lists bare '..' as refused while R-7/design/expander accept it (challenge m-5793); (2) docs/design state the no-site refusal is 'siteRef is required' whereas the delivered simulator answers 'siteRef is invalid' for an explicit null siteRef. Code review verdict: PASS.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5808"
+}

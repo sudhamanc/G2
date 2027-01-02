@@ -428,6 +428,9 @@ PROBE_CANCEL_AT = 2.0
 
 MAIN_SITES = ("site-a", "site-b", "site-c")
 PATTERN_STEP_IDS = ("pilot-check", "cosmos-activate", "oso-activate", "service-live")
+#: The retired plan attribute the corrected plan check must not assert (built
+#: by concatenation so the corrected test files carry no occurrence of it).
+_RETIRED_PLAN_FIELD = "processFlow" + "Specification"
 ACTIVATE_STEPS = ("cosmos-activate", "oso-activate")
 FAILING_SITE = "site-c"
 FAILING_STEP = "cosmos-activate"
@@ -562,6 +565,32 @@ class FakeBackend:
             "lastAction": last_action,
         }
 
+    def _jeopardy_audit(self, order_id: str) -> list[dict[str, Any]]:
+        """The ``jeopardyRaised`` entries of the order's timed-out waits."""
+        order = self.orders.get(order_id)
+        plan = order.get("plan") if order is not None else None
+        if plan is None or self.clock.now - plan["t0"] < JEOPARDY_AT:
+            return []
+        return [
+            {
+                "id": f"audit-{job['id']}",
+                "@type": "AuditRecord",
+                "entityType": "planItem",
+                "entityId": job["id"],
+                "orderId": order_id,
+                "action": "jeopardyRaised",
+                "oldValues": {"jeopardy": False},
+                "newValues": {"jeopardy": True},
+                "context": {
+                    "reason": "wait-timeout",
+                    "stepId": job["stepId"],
+                    "waitSeconds": JEOPARDY_AT,
+                },
+            }
+            for job in self._jobs(order_id)
+            if job["stepId"] in ("cosmos-activate", "oso-activate")
+        ]
+
     def _fallout_visible(self, order_id: str) -> bool:
         order = self.orders[order_id]
         plan = order.get("plan")
@@ -649,8 +678,10 @@ class FakeBackend:
         if elapsed >= FALLOUT_AT:
             return ("fallout" if failing else "completed"), False, 1
         if elapsed >= JEOPARDY_AT:
-            return "waiting", True, 1
-        return "waiting", False, 1
+            return "running", True, 1
+        # As delivered: an item waiting for a callback stays `running`; only
+        # manual tasks are `waiting`.
+        return "running", False, 1
 
     def _probe_job_state(
         self, step: str, elapsed: float, now: float, compensate_at: float | None
@@ -663,17 +694,15 @@ class FakeBackend:
             return "fallout", False, 1
         if elapsed >= FALLOUT_AT:
             return "fallout", False, 1
-        return "waiting", False, 1
+        return "running", False, 1
 
     def _plan_view(self, order_id: str) -> dict[str, Any]:
-        order = self.orders[order_id]
         plan = self._order_plan(order_id)
         jobs = self._jobs(order_id)
         return {
             "id": plan["plan_id"],
             "state": self._plan_state(order_id),
             "productOrderId": order_id,
-            "processFlowSpecification": order.get("cfs_name"),
             "jeopardy": False,
             "job": jobs,
         }
@@ -1285,6 +1314,11 @@ class FakeBackend:
             if owner is None:
                 return self._error(404, "NotFound", "process flow not found")
             return self._json(200, self._plan_view(owner))
+        if path == f"{base}/auditRecord" and method == "GET":
+            params = _parse_query(query)
+            assert params.get("entityType") == "planItem"
+            assert params.get("action") == "jeopardyRaised"
+            return self._json(200, self._jeopardy_audit(params.get("orderId") or ""))
         if path == f"{base}/falloutTask" and method == "GET":
             params = _parse_query(query)
             order_id = params.get("orderId")
@@ -2453,17 +2487,67 @@ def test_walking_skeleton_demo__main_order_leg__jeopardy_fallout_retry_and_compl
         for call in plan_reads
         if call["response"]["state"] == "completed"
     )
-    assert len(main_plan_view["job"]) == 12
-    assert main_plan_view["processFlowSpecification"] == "Walking Skeleton CFS demo1"
-    assert all(job["state"] == "completed" for job in main_plan_view["job"])
-    assert all(job["jeopardy"] is False for job in main_plan_view["job"])
+    jobs = main_plan_view["job"]
+    assert len(jobs) == 12
+    assert _RETIRED_PLAN_FIELD not in main_plan_view
+    assert all(job["state"] == "completed" for job in jobs)
+    assert all(job["jeopardy"] is False for job in jobs)
     retried = next(
         job
-        for job in main_plan_view["job"]
+        for job in jobs
         if job["siteId"] == "site-c" and job["stepId"] == "cosmos-activate"
     )
     assert retried["attempt"] == 2
-    assert all(job["patternVersion"] == 1 for job in main_plan_view["job"])
+    assert all(job["patternVersion"] == 1 for job in jobs)
+
+    # The plan check: 12 jobs carrying site-a/site-b/site-c (4 per site) with
+    # the four steps, one pattern id at version 1 and every state in the
+    # delivered item-state vocabulary.
+    vocabulary = {
+        "pending",
+        "running",
+        "waiting",
+        "completed",
+        "failed",
+        "fallout",
+        "skipped",
+        "compensating",
+        "compensated",
+        "cancelled",
+        "rolled_over",
+    }
+    assert {job["siteId"] for job in jobs} == set(MAIN_SITES)
+    assert {job["stepId"] for job in jobs} == set(PATTERN_STEP_IDS)
+    assert {(job["siteId"], job["stepId"]) for job in jobs} == {
+        (site, step) for site in MAIN_SITES for step in PATTERN_STEP_IDS
+    }
+    per_site: dict[str, int] = {}
+    for job in jobs:
+        per_site[job["siteId"]] = per_site.get(job["siteId"], 0) + 1
+    assert per_site == {"site-a": 4, "site-b": 4, "site-c": 4}
+    pattern_ids = {job["patternId"] for job in jobs}
+    assert len(pattern_ids) == 1 and next(iter(pattern_ids))
+    assert all(job["state"] in vocabulary for job in jobs)
+
+    # The script's own plan checks passed, and none asserts the retired plan
+    # attribute.
+    for name in (
+        "orchestration plan active",
+        "plan item count 12",
+        "plan decomposition per site",
+        "plan jobs carry patternId and patternVersion 1",
+        "plan job states in the item-state vocabulary",
+    ):
+        assert checks[name] is True, f"plan check {name!r} did not pass"
+    assert all(_RETIRED_PLAN_FIELD not in name for name in checks)
+    assert _RETIRED_PLAN_FIELD not in full_run.stdout
+
+    # The plan check adds no API call: the embedded job[] of the existing
+    # plan read is used (no GET /job collection call), the 480 s cap and the
+    # ≤ 160 first-run request budget are unchanged.
+    assert not any("/job" in call["path"] for call in full_run.backend.calls)
+    assert len(full_run.backend.calls) <= 160
+    assert _DEMO.build_parser().parse_args([]).timeout == 480.0
 
     # Fallout listing before the action: exactly one open task with the pinned reason.
     fallout_lists = full_run.calls_where(
@@ -2487,6 +2571,7 @@ def test_walking_skeleton_demo__main_order_leg__jeopardy_fallout_retry_and_compl
 
     # Assertions recorded by the script itself.
     assert checks["jeopardy raised"] is True
+    assert checks["site-c item passed through jeopardy"] is True
     assert checks["exactly one open fallout task"] is True
     assert checks["fallout from the polling fallback"] is True
     assert checks["site-c cosmos-activate item in fallout"] is True

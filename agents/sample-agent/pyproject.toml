@@ -1,0 +1,50 @@
+[project]
+name = "galaxy-sample-agent"
+version = "0.1.0"
+description = "Galaxy sample agent — reference adoption of the shared ADK runtime baseline for Amazon Bedrock AgentCore Runtime, plus the gateway-guard interceptor Lambda and the evaluation harness (add-agent-runtime-and-mcp-gateway, ADR-0054)."
+requires-python = ">=3.13"
+
+# One dependency set, two artifacts (design › Handlers and modules › One
+# dependency set, two artifacts): [project].dependencies is the guard Lambda's
+# base set only. The guard asset is bundled from `uv export --no-emit-project
+# --no-dev`, so google-adk, litellm, mcp or an agent client package must never
+# appear here (VI-7). The agent runtime's heavy set is the agent_runtime extra.
+dependencies = [
+    "aws-lambda-powertools",
+    "pydantic>=2.9,<3",
+    "pyjwt[crypto]>=2.9,<3",
+    "boto3>=1.35,<2",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+agent_runtime = [
+    "google-adk[mcp]>=2.8,<3",
+    "litellm>=1.84",
+    "mcp",
+    "galaxy-agent-tracing",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-agent-tracing = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/galaxy_sample_agent"]
+
+[tool.mypy]
+strict = true
+
+# boto3/botocore ship no py.typed markers; usage is wrapped behind small seams.
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["galaxy_sample_agent"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-cov", "ruff", "mypy"]

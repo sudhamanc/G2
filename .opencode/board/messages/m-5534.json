@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:25:23.148Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5504",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Accepted; no challenge. Description-only contract edits applied to Job.siteId (openapi 1932-1934), ManualTask.siteId (2213-2214) and the three event bodies (asyncapi 1449-1450, 1643-1645, 1701-1703); schema/required/operations/channels/versions unchanged (description-stripped deep-equality identical=true; Redocly lint valid; asyncapi contract tests 23 passed). No DDL, no IAM, no CDK, no secret, no config, idle cost 0. Failure recovery documented: vendor 400 siteRef is required -> hub target-4xx retryable false -> _handle_fallout (one transaction: item fallout, one open fallout task with failureReason the redacted hub message and failureCode null as delivered, one PlanItemFalloutEvent, audit) then wait-for-operator; retry repeats the refusal, compensate/cancel remain. processFlowSpecification stays absent; demo script block 2933-2938 removed and docs aligned. A7: generated client not edited, comment parity advisory. See design.md Detailed design §2, §3, §9, §11, §13.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5534"
+}

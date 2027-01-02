@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T15:20:41.836Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.3: review .github/workflows/agent-evals.yml",
+  "body": "File changed: .github/workflows/agent-evals.yml (only). Adds CI job agent-evals: triggers pull_request and push to main with the seven path filters, ubuntu-latest, timeout-minutes 15, permissions contents: read, no provider or AWS credential keys and no GitHub secret references, no pull_request_target. Steps: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 and astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6 (enable-cache true), uv sync --frozen, uvx pip-audit==2.10.1 step, pytest --cov, deterministic eval runner; job env as the design names. Risky spots to check: (1) the two action SHAs were resolved from the v5 and v6 tags via the GitHub API and git ls-remote at build time; (2) the pip-audit step exports the agent dependency set with uv export --no-emit-workspace, runs pip-audit --no-deps --disable-pip -f json, then an inline stdlib Python filter rates each finding from its OSV record (database_specific.severity, following aliases) and gates only HIGH/CRITICAL, failing closed on lookup errors, printing lower/unrated findings without gating; (3) the uv export stdout is redirected. Checks run: YAML yaml.safe_load assertion PASS; the pip-audit step script executed as written exits 0 with PASS no high/critical dependency findings; the severity filter gated a HIGH alias finding and passed a MODERATE-only report; eval runner exits 0 locally with 6 passed, 1 pending and no provider credential; npm --prefix infra run synth exits 0, cdk-nag clean.",
+  "refs": [
+    ".github/workflows/agent-evals.yml"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5865",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T17:07:41.959Z"
+}

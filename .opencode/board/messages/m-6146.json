@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:43:44.354Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin archived to openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin",
+  "body": "Archive complete: change moved to openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin; studio spec synced (+12 requirements, 56 scenarios; 33 requirements/132 scenarios; validate --specs 24/24). Deploy PASS at 62e5c848 (dev). Evidence check passes (digest b3474a47, testRun d54ab2df:1, validationRun e0954ba5:1). Neutral prompts restored; sync --check 32 files up to date.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6146"
+}

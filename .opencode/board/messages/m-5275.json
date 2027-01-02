@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:44:14.178Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "SV-06, SV-07, SV-08 and SV-09 are independently verified corrected against the archived records, delivered contracts, tool manifest and row 8 Writes. One new contradiction blocks PASS: the model-registry delta's service-identity resolution scenario and the proposal's 'resolution with the runtime's service identity / consumed as delivered' claims require a client-credentials identity that the delivered model-registry API rejects (audience is the PKCE web client only; no runtime M2M client exists; the model-registry stack is outside row 8 Writes). A minor traceability note is added for the project-management allowlist scenario. specDigest and sourceDigest equal the assignment before and after review; intake for docs/requirements/order-manager-requirements.md confirmed true; no open board threads for this run. openspec strict validation skipped because the shell tool denied the npx command.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "df855c22-1fda-4c94-b51a-39ff9ea1e33d",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5275"
+}

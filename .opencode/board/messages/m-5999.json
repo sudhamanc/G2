@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T17:07:30.725Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F7: auditRetentionDays stack prop has no runtime effect",
+  "body": "Advisory, non-actionable. agent-runtime-stack.ts:163-164,196,519 accepts auditRetentionDays and uses it only in the AuditTableName output description and DDB3 reason; audit.py:71 fixes AUDIT_TTL_SECONDS = 7_776_000. Either pass the window via env to the runtime with a test, or remove the prop (90 days is fixed by ADR-0054 D4). See review-code.md F7.",
+  "refs": [
+    "infra/lib/agent-runtime-stack.ts",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/audit.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5999"
+}

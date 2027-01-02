@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T22:24:28.516Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-security PASS from security-reviewer",
+  "body": "Security review after the DOCKER-CMD/DEP-1 fix on digest 2abb00c2: PASS. Only Dockerfile and its packaging test changed since the post-merge PASS. Verified: CMD is /app/.venv/bin/python -m galaxy_sample_agent.runtime.app with no uv/uvx/run/sync token and no ENTRYPOINT; build-time uv sync --frozen --no-dev --extra agent_runtime is the only dependency operation; arm64/linux image, user galaxy uid 10001, EXPOSE 8080 only, ADK/LiteLLM/mcp present and pytest/ruff/mypy absent; selective COPY excludes tests, evals, package-internal evals and testing (ADV-5 addressed, verified in-container); no secret env or credential-shaped file; locally built image started and answered GET /ping HTTP 200 Healthy. Fresh suites: packaging 16, sample-agent 810 at 94% 0 warnings, security 30, contract 23, integration 39+1 cloud skip, combined 69+1 both orders and 92+1, tracing 98, evals 6 pass 1 pending, infra targeted 109, pip-audit 0, npm audit --omit=dev 0. New hygiene advisory ADV-6; ADV-1..4 carried non-blocking. Deployed smoke deferred until the empty ROLLBACK stack is deleted and the release turn granted.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "2798ba16-1d5b-4ba7-ae75-6ec0a5836e67",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6191"
+}

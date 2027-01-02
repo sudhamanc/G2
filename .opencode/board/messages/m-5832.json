@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:45:19.907Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: docs PASS from tech-writer",
+  "body": "Tasks 6.1, 6.2 and 6.3 delivered. apps/studio/README.md now documents the routes and access tables including /admin/roles, /admin/model-registry and /admin/audit and the Admin area (Users and groups, Role definitions, Model registry, Audit trail), the role rules (admin-only entries, zero requests on a gate miss, sign in again for access changes, Users and groups keeps its server-side probe), VITE_MODEL_REGISTRY_API_BASE_URL and GALAXY_MODEL_REGISTRY_PROXY_TARGET (non-VITE, guarded to https://*.execute-api.us-east-2.amazonaws.com, invalid value refuses to start), the local run example and 127.0.0.1:5174, the new source-map folders (features/role-definitions, features/model-registry, features/audit-trail, features/admin-common, lib/navigation.ts, lib/auth/SessionCacheReset.tsx, routes/RouteLoading.tsx, components/AdminScreenFrame.tsx, components/RefusalBanner.tsx plus the delivered A11Y-1 files), the interim-hosted note and the preconditions (seeded system admin role never created from the screen; profiles/bindings before the swap). docs/runbooks/studio-shell-and-admin.md contains what changed, the route/access and role matrices, the seeded admin system role (is_system = true, canonical description, ensure_system_role correction taken in store.py, seed test command, one-off fallback SQL), the out-of-band admin Cognito-group recovery and the TM-1 follow-up identity-access hardening owned by solution-architect, demo preconditions, the local-proxy interim path and hosted verification after release (six forwarded Studio paths), the troubleshooting table (gate miss, 403 Forbidden, 400 InvalidInput, 409 Conflict, 404 Audit entry not found, 503 PolicyServiceUnavailable/downstream, network and non-JSON 200 SPA fallback, no live updates), accepted residuals TM-3/R1, R2, R3 (with the 'use the dev API endpoint' wording), R5 and R6 with owners plus the A11Y-1 ui-kit follow-up for rows 16+, rollback guidance and release ordering (app, seed, deferred hosting, verification) with the exact operator gate. docs/demo/harden-studio-shell-and-admin.md walks the proposal Demo story in ~5 minutes with seven beats (admin sees nine entries; non-admin catalog-manager footprint refused with zero admin requests; create a role; the order-intake reasoning->fast rebind with one Idempotency-Key request and no release; connectivity test with no key and no credential value; audit trail profileName old->new; delivered screens unchanged), exact requests/screen steps and expected results, explicit preconditions, reset steps and accepted limitations. Verified locally: Studio lint/typecheck/test (33 files, 766 tests; adminAccessibility 57/57) and build; web-hosting infra test (22); synth clean; seed pytest (21), ruff, mypy src; openspec strict validation. Remaining risk: the release stage (task 7) has not run, so the docs' links to factory/deploy-report.md and the hosted verification are operator-gated pending; the runbook and demo state the local-proxy interim path until the hosting release. Pre-existing (base 9ec87ce1) seed-package mypy --strict errors over tests/test_seed.py are reported as an advisory and do not touch the docs commands named (mypy src only).",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "2565fba5-0ea8-4191-a35c-7eb0ea7b6873",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5832"
+}

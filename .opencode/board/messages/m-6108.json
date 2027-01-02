@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T20:06:28.510Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: re-test on merged checkout complete for harden-studio-shell-and-admin (digest 9dcf30bd…)",
+  "body": "Test stage re-run complete on the merged checkout (HEAD 807656bb, parent/origin-main 896ec001; main merged). Report: openspec/changes/harden-studio-shell-and-admin/factory/test-report.md — Verdict PASS, validation receipt e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1, current implementation digest 9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d (assigned merged digest was b0a723d9; see below). Both tests reviews must be repeated on the new digest. Suites: Studio lint/typecheck/test (766/766, 33 files, 13.39s)/build all PASS; coverage run 766/766 55.20s, apps/studio 93.26% lines (7930/8503), every changed file >=80%; contract 10, integration 9, security 15 passed (34 together, 2.51s); seed 21; infra web-hosting-stack 22; gated Playwright 3 skipped cleanly (gate env unset); secret-scan gate 19; Redocly 0/0; openspec validate --strict valid; synth exit 0; npm audit root/studio 0 vulnerabilities; pip-audit SKIP (no Python lockfile changed); matrix 56/56 scenarios PASS, 0 unmapped, 0 failing. Merged-checkout test-harness fixes (test files only, no production code, no weakened assertion): TH-1 contract digest guard now pins the Studio-consumed identity-access/model-registry digests and asserts no contract/AsyncAPI delta vs branch merge-base 896ec001 (main's merged orchestration contract edits had changed a whole-set pin); TH-2 security scope/_added_lines base is now git merge-base HEAD origin/main instead of pre-merge 9ec87ce1 (main's merged contracts/services/orchestration/docs/adr edits were flagged). These two test edits changed the digest from b0a723d9 to 9dcf30bd. Known env notes: Lambda concurrency limit 1,000; tests/security/test_plan_item_sites.py::test_threat_model__v12 is a known one-off from the previous change (not edited, not part of required suites, not run). Advisory OBS-1 unchanged (coverage-instrumented isolated adminNavigation Users-and-groups timing; not blocking, owner frontend-developer).",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/factory/test-report.md",
+    "tests/contract/test_studio_shell_and_admin.py",
+    "tests/security/test_studio_shell_and_admin.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6108"
+}

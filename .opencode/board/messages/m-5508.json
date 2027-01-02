@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:13:04.880Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: hld PASS from solution-architect",
+  "body": "Wrote the High-level design for bind-plan-items-to-their-site in openspec/changes/bind-plan-items-to-their-site/design.md and ADR-0053 (docs/adr/0053-plan-item-site-binding-at-creation.md). D1: one pure binding helper in orchestration applies the rule after expansion at both insert paths (plan_builder.py:753-763, commands.py:1195-1219) - fan-out branch site when the item is a branch member, else the sole de-duplicated site of its service order item (sites_of), else none. D2: the stored site is written once at creation and never set/cleared/back-filled; in-place amend refreshes input_fingerprint/input_values only (item_execution.py:836-871). D3: reads, the siteId filter, the four site-declaring events, the manual task and the call payload already read the stored column, so no consumer-side code, no hub mapping change. D4: the shared expander and dry-run preview stay unchanged (ADR-0006 #2 qualified for the site field only). D5: a no-site item is built and amended normally and fails at the vendor (cosmos/oso 400 siteRef is required, hub target-4xx non-retryable, integration_hub/domain.py:44,57-63) into the delivered fallout path with operator retry/compensate. D6-D8: duplicate/idempotency unchanged; processFlowSpecification stays absent and the demo script (:2934-2936) is corrected; description-only contract edits, no infra, idle cost 0. Remaining risk: multi/no-site items stay without a site and fall out on every attempt (later change); generated-client comment parity (proposal A7) is a director write-scope call; preview and plan intentionally differ on the bound site for non-fan-out steps of a single-site item.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "42d7e850-2562-43bd-8d8c-0393d69b75a5",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5508"
+}

@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T21:24:52.088Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: final merged-tree test stage PASS — all checks green, INFRA-1/STUDIO-1/STUDIO-2/ADV-AGENT-ORDER resolved, report updated",
+  "body": "Final test stage PASS on merged tree HEAD 8028f67c (validation fec7fd5b-ff4d-47bb-a2c6-67a02ae05a87:1; digest cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4 stable before/after). Fresh this run: agent-runtime contract 23, integration 39 + 1 cloud skipped, security 30, combined integration+security 69 + 1 skipped in both orders, combined contract+integration+security 92 + 1 skipped (ADV-AGENT-ORDER fixed by clearing Powertools class-level Metrics buffer in integration autouse fixture; all assertions retained); sample-agent 809 passed 0 warnings 94% lines (runtime/metrics.py 100%); agent-tracing 98 passed 97%; evals 6 pass/1 pending exit 0; infra full Jest 37 suites / 876 passed (INFRA-1 fixed by commit 0a4489af adding GALAXY_HUB_PUBLISH_URL to capability-routing planItem env pin); Studio security 15 passed (STUDIO-1 fixed-commit range 896ec001..9ee9e47d; STUDIO-2 archived threat-model path; no assertion loosened); merged plan-item-sites 61 passed (14+31+16, 39 unrelated powertools idempotency UserWarnings); Studio contract 10/integration 9/security 15 passed, Vitest 33 files/766 passed, Playwright e2e 3 skipped env-gated; configured ruff/format/mypy/typecheck/infra-lint/Studio-lint/Studio-typecheck clean; openspec strict valid; synth exit 0 31 stacks. Files changed by this stage: tests/integration/test_agent_runtime_and_mcp_gateway.py (fixture isolation only) and openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md; working tree also carries the prior Studio security repair (not touched this stage). factory/test-report.md updated to PASS with final digest, all 58 scenarios + RF-1..RF-5 mapped, combined-suite both-order rows and dispositions INFRA-1/STUDIO-1/STUDIO-2/ADV-AGENT-ORDER. Risky spots: ad-hoc root-level ruff check on tests/** reports pre-existing import/style findings (tests are outside configured ruff workspaces; noted in report); warnings in merged-main pytest suites are pre-existing Powertools idempotency warnings unrelated to agent runtime metrics.",
+  "refs": [
+    "tests/integration/test_agent_runtime_and_mcp_gateway.py",
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6166",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T21:28:49.826Z"
+}

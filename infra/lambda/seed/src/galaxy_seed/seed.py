@@ -6,9 +6,11 @@ user and a PM user (generated passwords → Secrets Manager, **group membership*
 so tokens carry the ``cognito:groups`` claim, **activated for direct sign-in**,
 status mirrored in DSQL), the five notification-suite fixture users
 (add-notification-service; board m-1876 / m-1903 / m-2705 — see FIXTURE_USERS),
-customers A and B, demo records for both, the PM→customer-A assignment, and
-the seeded project manager's ``customerProjectManager`` role record
-(identity_role + identity_user_role, get-or-create; add-user-groups task 2.6).
+customers A and B, demo records for both, the PM→customer-A assignment, the
+seeded project manager's ``customerProjectManager`` role record
+(identity_role + identity_user_role, get-or-create; add-user-groups task 2.6),
+and the seeded ``admin`` system role record (identity_role, is_system = true,
+idempotent with existing-row convergence; TM-1).
 
 Review fix ICA-01: without group membership the access tokens carry no
 ``cognito:groups`` claim and every role-keyed Cedar policy denies; without
@@ -126,6 +128,17 @@ ASSIGNED_CUSTOMER_KEY = "customer-a"
 PROJECT_MANAGER_ROLE = "customerProjectManager"
 PROJECT_MANAGER_ROLE_DESCRIPTION = (
     "Customer project manager — sees only assigned customers' data."
+)
+
+#: The platform administrator role record, seeded as a SYSTEM role (TM-1).
+#: The Role definitions screen cannot create an is_system row (POST /role omits
+#: is_system; the column defaults to false), and renaming the admin role record
+#: would rename the backing Cognito ``admin`` group and remove the admin claim
+#: from every administrator. No user-role membership is seeded: admin authority
+#: is the ``admin`` Cognito group claim.
+ADMIN_ROLE = "admin"
+ADMIN_ROLE_DESCRIPTION = (
+    "Platform administrator — sees all customers and all admin APIs."
 )
 
 
@@ -279,6 +292,15 @@ def run_seed(
         is_system=True,
     )
     store.get_or_create_user_role(pm.sub, role_id)
+
+    # get-or-create the admin identity_role row as a SYSTEM role (TM-1): the
+    # Role definitions screen cannot create an is_system row (POST /role omits
+    # is_system; the column defaults to false), so the seeded row is the only
+    # in-product way for the Role definitions list to show `admin` as a system
+    # role whose name is not editable. No new group, user or user-role row:
+    # admin authority is the Cognito group claim. ensure_system_role also
+    # converges an existing non-system `admin` row to is_system = true.
+    store.ensure_system_role(ADMIN_ROLE, ADMIN_ROLE_DESCRIPTION)
 
     for customer_key, name in CUSTOMERS:
         store.get_or_create_customer(customer_key, name)

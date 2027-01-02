@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T15:40:13.572Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: deploy stopped at exit 3 — expired AWS session; awaiting aws login --profile aws-toolkit",
+  "body": "Preflight synth clean. node scripts/release.mjs apply --target=dev exited 3: 'No valid AWS session. A person must run: aws login --profile aws-toolkit'. Dev untouched. Next stops to clear before re-dispatch: (1) aws login by a person, (2) commit the 61 uncommitted product files (director will commit), (3) merge the latest main (main moved to f3e3ffb6). Asked the human.",
+  "refs": [],
+  "to": [
+    "human"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5913"
+}

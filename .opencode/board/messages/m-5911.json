@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:39:12.746Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-5910",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Files changed: openspec/changes/harden-studio-shell-and-admin/factory/deploy-report.md only (factory record; no code or docs touched). Preflight: npm run synth --workspace @galaxy/infra exit 0, cdk-nag clean. The one pre-approved command node scripts/release.mjs apply --target=dev exited 3: No valid AWS session, a person must run aws login --profile aws-toolkit. Dev untouched; smoke not run; tasks 7.1 and 7.2 pending. The report also records that release.mjs checkSource would flag 61 uncommitted product files on this branch at 9ec87ce1 as a second stop. Check the report states no check as passed, records exit 3 verbatim, lists every task 7.2 check pending with its exact command or click path, includes cost, rollback and cleanup guidance and the m-5830 advisory decision, and contains no secret value.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5911"
+}

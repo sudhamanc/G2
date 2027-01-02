@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T13:02:21.750Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.4 gateway_guard ready for review",
+  "body": "Task 3.4 implemented with red-green evidence: gateway_guard package (__init__.py, config.py, error_map.py, interceptor.py, handler.py) plus tests/test_gateway_guard.py and tests/test_gateway_guard_imports.py. Verify: 149 passed; ruff check/format and mypy --strict clean on package sources. Risky spots to check: 401 no_acting_user / 400 invalid_request / 404 unknown_tool short-circuit shapes and echoes; idempotency key required only on updateProductSpecification and dropped for read tools; guard short-circuit refusals pass through the RESPONSE interceptor unchanged; component TMF reason/field trimmed to 300 printable chars with arn/URL/Traceback/Bearer dropped; handler logs only method/tool/component/category/correlation id (caplog sentinel test). Import isolation confirms no runtime/evals/testing/google/litellm/mcp trace.\\n\\n[files: agents/sample-agent/src/galaxy_sample_agent/gateway_guard/__init__.py, agents/sample-agent/src/galaxy_sample_agent/gateway_guard/handler.py, agents/sample-agent/src/galaxy_sample_agent/gateway_guard/interceptor.py, agents/sample-agent/src/galaxy_sample_agent/gateway_guard/error_map.py, agents/sample-agent/src/galaxy_sample_agent/gateway_guard/config.py, agents/sample-agent/tests/test_gateway_guard.py, agents/sample-agent/tests/test_gateway_guard_imports.py]",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/gateway_guard/interceptor.py",
+    "agents/sample-agent/src/galaxy_sample_agent/gateway_guard/handler.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5711",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:07.003Z"
+}

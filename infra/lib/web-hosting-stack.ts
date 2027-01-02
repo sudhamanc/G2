@@ -27,6 +27,7 @@ export interface WebHostingApis {
   readonly productCatalog: string;
   readonly serviceCatalog: string;
   readonly eventHub: string;
+  readonly modelRegistry: string;
 }
 
 const PREFIX: Record<keyof WebHostingApis, string> = {
@@ -37,6 +38,7 @@ const PREFIX: Record<keyof WebHostingApis, string> = {
   productCatalog: '/tmf-api/productCatalogManagement/*',
   serviceCatalog: '/tmf-api/serviceCatalogManagement/*',
   eventHub: '/tmf-api/event/*',
+  modelRegistry: '/tmf-api/modelRegistryManagement/*',
 };
 
 export interface WebHostingStackProps extends cdk.StackProps {
@@ -101,17 +103,27 @@ export class WebHostingStack extends cdk.Stack {
 
     const studio = new WebApp(this, 'Studio', {
       dist: props.studioDist,
-      // Studio reaches identity-access and the event hub same-origin through its own distribution (ADR-0048).
+      // Studio reaches identity-access, the event hub and the model registry same-origin through its own
+      // distribution (ADR-0048).
       runtimeConfig: runtimeConfig({
         ...baseConfig,
         VITE_IDENTITY_ACCESS_API_BASE_URL: '/',
         VITE_EVENT_HUB_API_BASE_URL: '/',
+        VITE_MODEL_REGISTRY_API_BASE_URL: '/',
       }),
       webAclArn,
       connect: [signIn],
       apis: pick(
         { ...props.apis, eventHub: props.eventHubApiEndpoint },
-        ['identityAccess', 'orchestration', 'productOrdering', 'productCatalog', 'serviceCatalog', 'eventHub'],
+        [
+          'identityAccess',
+          'orchestration',
+          'productOrdering',
+          'productCatalog',
+          'serviceCatalog',
+          'eventHub',
+          'modelRegistry',
+        ],
       ),
     });
     // No CORS: the Portal talks to the event hub only through its own live socket.

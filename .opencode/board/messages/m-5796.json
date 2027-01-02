@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:07:18.383Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: test PASS from test-engineer",
+  "body": "PASS on tasks 4.1-4.5. Created tests/contract/test_plan_item_sites.py (14), extended tests/contract/test_orchestration_contract.py (3), created tests/integration/test_plan_item_sites.py (31) and tests/security/test_plan_item_sites.py (17), aligned the three walking-skeleton demo test files to the corrected plan check, and wrote openspec/changes/bind-plan-items-to-their-site/factory/test-report.md with all 26 scenarios and V-1..V-12 mapped to named passing tests. Full orchestration suite 958 passed (orchestration.plan_builder 95%, orchestration.commands 92% lines); contract suites with --with schemathesis 130 passed; plain combined target command 202 passed with 2 ephemeral-schemathesis skips (re-run with --with schemathesis passes); security combined 75 passed, 1 optional cedarpy skip; demo suites 140 passed; Redocly OpenAPI clean, AsyncAPI valid (6 pre-existing warnings, 0 errors), openspec validate --strict valid; ruff/format/mypy clean. Final implementation digest 834b49865edc1e232240b20e4647a2d4fd0e18d43345414a62a20cc623a8a72b verified unchanged before/after final checks; validation receipt 35c5034b-18cc-4958-bca4-9a148cb5fafd:1 echoed. Remaining risk: live demo, release smoke tests, pattern dry run and the inherited perf leg are operator-gated and pending at task 5.1; advisory notes (no verdict impact) are recorded in the report: V-2/threat-model wording lists bare '..' as refused while accepted residual R-7 and the delivered expander accept it (board challenge m-5793, R-7 pinned by test), the cosmos simulator answers 'siteRef is invalid' for an explicit null siteRef (absent key gives 'siteRef is required'; spec R3.8 requires 400/fallout only), V-1 allows the delivered identity-directory scope read while asserting no orchestration data table is queried; accepted/deferred A7 generated-client comment parity, A9 no back-fill of NULL sites, and V-12 deploy-stage cdk-nag evidence. No open blocker or major defects. Board replies posted in m-5590, m-5606, m-5618, m-5653, m-5663; new threads m-5792 (review-request to code-reviewer) and m-5793 (advisory challenge to technical-designer).",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "03b12ab7-6d54-45e8-881e-86b77fd7f998",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5796"
+}

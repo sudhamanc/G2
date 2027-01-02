@@ -14,6 +14,15 @@ from galaxy_agent_tracing.adk import (
 from galaxy_agent_tracing.config import TracingConfig
 from galaxy_agent_tracing.credentials import LangfuseCredentials, resolve_credentials
 from galaxy_agent_tracing.setup import TracingHandle, setup_tracing
+from galaxy_agent_tracing.usage import (
+    CacheUsage as CacheUsage,
+)
+from galaxy_agent_tracing.usage import (
+    cache_usage_from_litellm as cache_usage_from_litellm,
+)
+
+# The usage re-exports above are deliberately absent from ``__all__``: the
+# delivered test_skeleton.py pins that list.
 
 __all__ = [
     "AgentRequestContext",

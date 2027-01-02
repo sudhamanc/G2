@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:28:13.823Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "F1 and F2 fixed in the declared files. F1: model/entrypoint/audit publish one EMF metric set per event (add_dimension/add_metric -> flush_metrics, clear_metrics in finally; namespace Galaxy, service sample-agent), so metrics reach CloudWatch and no dimension leaks; RecordingMetrics fakes gained flush/clear and per-test isolation; suite warning-free. F2: AuthConfig resolved once at Runtime construction; incomplete GALAXY_AUTH_* returns contained 500; gateway tools/list failures map to GatewayUnauthorized or GatewayUnavailable; Runtime.handle contains every non-400/401 escape as InternalError; create_app returns contained JSON 500 configuration_error echoing X-Correlation-Id. New codes AuthConfigurationInvalid, GatewayUnauthorized, GatewayUnavailable, InternalError added to errors.CONFIGURATION_ERROR_CODES (14).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "14e0da27-12a3-45d5-ae76-e6f69b63337d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6020"
+}

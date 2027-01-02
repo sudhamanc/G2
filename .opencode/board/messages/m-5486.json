@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:03:10.747Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: validate-spec PASS from spec-validator",
+  "body": "PASS. Both digests match the assignment before and after review and the intent source docs/requirements/order-manager-requirements.md is intake-confirmed and non-stale. The 5 ADDED requirements (26 scenarios) in orchestration are consistent with roadmap row 10 and the baseline (OM-ORC-01/03/04/05, OM-DEC-01/04, OM-ORD-05, OM-FUL-09, OM-HUB-03, OM-PAT-01/03, OM-PM-70): plan build and amendment additions record the fan-out branch site else the single site of the service order item, reads/events/manual tasks/outbound requests carry it, stored plans and the dry-run preview are unchanged, and the plan read omits the optional processFlowSpecification. Remaining risk: the description-only contract edit leaves comments in packages/api-clients/src/generated/orchestration.ts outside row 10's reserved writes (Assumption A7, director write-scope decision); two advisory wording/traceability items below. Behavior tests, openspec validate and git branch verification were not runnable (no implementation exists yet, node_modules absent, git shell refused).",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "35c5034b-18cc-4958-bca4-9a148cb5fafd",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5486"
+}

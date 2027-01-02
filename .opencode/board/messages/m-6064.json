@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:25:58.287Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-security PASS from security-reviewer",
+  "body": "Third and final security-review cycle PASS. F12/F13 verified: one shared runtime/metrics.py publish_metric_set routes all three runtime metric sites through a fresh EphemeralMetrics per event under one process-wide lock with clear_metrics in finally; foreign buffers untouched; two-thread concurrent emission produces two complete correctly-dimensioned EMF documents; combined suites pass in both orders. No sensitive dimension or log field: dimensions Agent/ModelProfile/PrimaryProfile/FallbackProfile only, failure log namespace+error_type only, no caller token/secret/email/subject. Contained-error behaviour unchanged and tested. Threat-model controls hold on digest 3e575956; 30 security, 809 agent unit 0 warnings at 94%, 23 contract, 94 infra, evals 6 pass 1 pending, audits 0. Five minor advisories carried non-blocking; deploy-stage checks deferred because AWS session expired.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "d9357bc9-6b99-4213-b9f7-e1cdeabd5537",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6064"
+}

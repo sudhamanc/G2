@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:52:09.717Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: dispatched test to test-engineer",
+  "body": "Assigned: 4.1,4.2,4.3,4.4,4.5",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "03b12ab7-6d54-45e8-881e-86b77fd7f998",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5690"
+}

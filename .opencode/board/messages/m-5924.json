@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:46:08.290Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched build to devops-engineer",
+  "body": "Assigned: 6.4",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "e23fb16d-5d69-4339-8236-e24fe6f38e26",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5924"
+}

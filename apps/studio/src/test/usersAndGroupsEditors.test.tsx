@@ -152,6 +152,7 @@ function renderWithClients(ui: ReactNode, fake: IdentityFake) {
     serviceCatalog: {} as GalaxyStudioClients['serviceCatalog'],
     orchestration: {} as GalaxyStudioClients['orchestration'],
     identityAccess: fake.client,
+    modelRegistry: {} as unknown as GalaxyStudioClients['modelRegistry'],
   };
   return render(
     <QueryClientProvider client={queryClient}>

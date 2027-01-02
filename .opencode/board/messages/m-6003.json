@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T17:07:31.271Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F11 (nit): unbounded sessionId and session-header length",
+  "body": "Advisory nit, non-actionable. errors.py:212-219 RequestEnvelope.sessionId has min_length=1 but no maximum; the AgentCore session header is copied unboundedly into the session key and ADK session id (entrypoint.py:211-237). Bound both (e.g. 256 chars) and reject longer with 400. See review-code.md F11.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/errors.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6003"
+}

@@ -101,66 +101,238 @@ mappings are **planned** per the [full-platform roadmap](docs/roadmap/full-platf
 
 ## Architecture at a glance
 
-The end-to-end flow. Every component and simulator below is built. The **ADK
-agents are planned**, and the two UIs are partly built and hosted in dev
-([full platform](docs/roadmap/full-platform.md)).
+Two views of the same system: **what it does** (functional) and **what it runs
+on** (technical). In both, solid boxes are built and running in dev, and dashed
+boxes are planned ([full platform](docs/roadmap/full-platform.md)). Every external system is a
+simulator today.
+
+### Functional view
+
+What comes in, what Galaxy does with it, and what goes out.
 
 ```mermaid
-flowchart LR
-  subgraph external["External systems (simulated)"]
-    CPQ["CPQ simulator<br/>(TMF622 orders)"]
-    COSMOS["Cosmos simulator<br/>(OTT security, 3rd party)"]
-    OSO["OSO simulator<br/>(connectivity)"]
-    NRM["NRM simulator<br/>(billing)"]
-    INV["Inventory simulators<br/>(product/service/resource)"]
-    PARTY["Party simulator<br/>(customer source of truth)"]
+flowchart TB
+  subgraph people["People"]
+    direction LR
+    PM["Customer project managers"]
+    OPS["Order operations and admins"]
+    DES["Catalog managers, service designers,<br/>integration engineers"]
   end
 
-  subgraph galaxy["Galaxy 2.0 (AWS serverless, us-east-2)"]
-    PO["product-ordering<br/>TMF622 intake, revisions, cancellation"]
-    SO["service-ordering<br/>TMF641 decomposition"]
-    ORCH["orchestration<br/>plan coordinator + plan-item<br/>durable executions"]
-    IH["integration-hub<br/>registry, connectors, callbacks, mappings"]
-    PC["product-catalog<br/>TMF620"]
-    SC["service-catalog<br/>TMF633 + fulfillment patterns"]
-    PA["party-account<br/>TMF629/632/666"]
-    IS["inventory-sync<br/>TMF637/638/639"]
-    BB["billing-bridge<br/>TMF666/678 shapes"]
-    EH["event-hub<br/>TMF688 bus, DLQ redrive"]
-    MR["model-registry<br/>BYO model profiles"]
-    IA["identity-access<br/>Cognito + Cedar"]
+  subgraph channels["Experiences"]
+    direction LR
+    PORTAL["<b>Project Portal</b><br/>projects, sites, milestones, tasks,<br/>documents, status reports, work queue"]
+    STUDIO["<b>Galaxy Studio</b><br/>orders, umbrella orders, fallout, reference data,<br/>users, roles, models, audit"]
+    STUDIO2["<b>Studio designers</b><br/>catalog, workflow patterns,<br/>integration onboarding"]
   end
 
-  subgraph ui["Experiences"]
-    STUDIO["Galaxy Studio<br/>(catalog, patterns, integrations, ops, admin)"]
-    PORTAL["Project Portal<br/>(customer PMs)"]
-    AGENTS["ADK agents + galaxy-copilot<br/>(MCP tools via AgentCore Gateway)"]
+  subgraph ai["AI agents"]
+    direction LR
+    COPILOT["<b>galaxy-copilot</b><br/>routes each request to an agent"]
+    AGENTS["<b>Component agents</b><br/>catalog design, order intake, fallout,<br/>integration onboarding, project status"]
   end
 
-  CPQ --> PO
-  PO --> SO
-  SO --> ORCH
-  ORCH --> IH
-  IH <--> COSMOS
-  IH <--> OSO
-  IH <--> NRM
-  IH <--> INV
-  IH <--> PARTY
+  CPQ["<b>CPQ</b><br/>quotes and sales catalog"]
+
+  subgraph galaxy["Galaxy order management"]
+    direction TB
+    subgraph define["Define what can be ordered"]
+      direction LR
+      PC["<b>Product catalog</b><br/>products, versions, lifecycle<br/>TMF620"]
+      SC["<b>Service catalog</b><br/>services, decomposition rules,<br/>fulfillment patterns<br/>TMF633"]
+    end
+    subgraph order["Capture and fulfill orders"]
+      direction LR
+      PO["<b>Product ordering</b><br/>validate, revise, cancel<br/>TMF622, TMF679"]
+      SO["<b>Service ordering</b><br/>decompose into services<br/>TMF641"]
+      ORCH["<b>Orchestration</b><br/>plan, run steps, jeopardy,<br/>fallout, compensation<br/>TMF701"]
+    end
+    subgraph after["Track, bill and update records"]
+      direction LR
+      PROJ["<b>Project management</b><br/>projects, sites, milestones, RAID,<br/>appointments, reports<br/>TMF701, TMF697, TMF646"]
+      BB["<b>Billing bridge</b><br/>activate, start and stop charges<br/>TMF666, TMF678"]
+      IS["<b>Inventory sync</b><br/>product, service, resource<br/>TMF637, TMF638, TMF639"]
+      PA["<b>Party and account</b><br/>customers, billing accounts<br/>TMF629, TMF632, TMF666"]
+      NOTIF["<b>Notifications</b><br/>in-app and email"]
+    end
+    subgraph shared["Shared by every component"]
+      direction LR
+      EH["<b>Event hub</b><br/>publish, subscribe, redrive<br/>TMF688"]
+      IAM["<b>Identity and access</b><br/>sign-in, roles, groups, assignments<br/>TMF672"]
+      MR["<b>Model registry</b><br/>bring your own AI model"]
+    end
+    IH["<b>Integration hub</b><br/>system registry, routing, mappings, callbacks<br/>TMF640, TMF652"]
+  end
+
+  subgraph external["External systems"]
+    direction LR
+    COSMOS["<b>Cosmos</b><br/>OTT security, third party"]
+    OSO["<b>OSO</b><br/>connectivity"]
+    NRM["<b>NRM</b><br/>billing"]
+    INV["<b>Inventories</b><br/>product, service, resource"]
+    PARTY["<b>Customer master</b>"]
+    MAIL["<b>Email provider</b>"]
+  end
+
+  PM --> PORTAL
+  OPS --> STUDIO
+  DES --> STUDIO2
+  PORTAL --> PROJ
+  STUDIO --> PO
+  STUDIO --> ORCH
+  STUDIO2 -.-> SC
+  STUDIO2 -.-> IH
+  channels -.-> COPILOT
+  COPILOT -.-> AGENTS
+  AGENTS -.->|approved API tools only| galaxy
+
+  CPQ ==>|product orders| PO
+  PC -->|published products| PO
+  SC -->|rules and patterns| SO
+  PO ==> SO
+  SO ==> ORCH
+  ORCH ==>|progress events| PROJ
+  ORCH ==>|progress events| BB
+  ORCH ==>|progress events| IS
+  PROJ --> NOTIF
+  ORCH ==>|work requests| IH
   BB --> IH
   IS --> IH
-  PA --> IH
-  PC -.-> PO
-  SC -.-> SO
-  EH -.-> SO
-  EH -.-> ORCH
-  EH -.-> IS
-  EH -.-> BB
-  MR -.-> AGENTS
-  IA -.-> STUDIO
-  IA -.-> PORTAL
-  STUDIO -.-> AGENTS
-  PORTAL -.-> AGENTS
+  IH <==>|requests, callbacks, polling| COSMOS
+  IH <==>|requests, callbacks, polling| OSO
+  IH <--> NRM
+  IH <--> INV
+  PA <--> PARTY
+  NOTIF --> MAIL
+
+  classDef person fill:#fff3e0,stroke:#ef6c00,color:#4e2600
+  classDef built fill:#e3f2fd,stroke:#1565c0,color:#0d2b4d
+  classDef ext fill:#f3e5f5,stroke:#7b1fa2,color:#2a0a33
+  classDef planned fill:#eceff1,stroke:#607d8b,color:#263238,stroke-dasharray:5 5
+  class PM,OPS,DES person
+  class PORTAL,STUDIO,PC,SC,PO,SO,ORCH,PROJ,BB,IS,PA,NOTIF,EH,IAM,MR,IH built
+  class CPQ,COSMOS,OSO,NRM,INV,PARTY,MAIL ext
+  class STUDIO2,COPILOT,AGENTS planned
+  classDef layer fill:#fafafa,stroke:#b0bec5,color:#263238
+  class people,channels,ai,galaxy,define,order,after,shared,external layer
 ```
+
+Thick arrows follow one order from CPQ to fulfillment. Components announce
+changes through the event hub, and identity and access checks every request;
+those lines are left out to keep the picture readable.
+
+### Technical view
+
+The same system as AWS services and frameworks. Everything is serverless and in
+`us-east-2`, except the web firewall, which CloudFront requires in `us-east-1`.
+
+```mermaid
+flowchart TB
+  subgraph clients["Web apps in the browser"]
+    direction LR
+    STUDIO["<b>Galaxy Studio</b><br/>React 19, TypeScript, Vite,<br/>TanStack, Tailwind"]
+    PORTAL["<b>Project Portal</b><br/>React 19, TypeScript, Vite,<br/>TanStack, Tailwind"]
+  end
+
+  CPQ["<b>CPQ</b><br/>order source"]
+
+  subgraph edge["Web edge"]
+    direction LR
+    CF["<b>CloudFront + AWS WAF</b><br/>one address per app, forwards API calls"]
+    SITE[("<b>S3</b><br/>web app files")]
+    APPSYNC["<b>AppSync Events</b><br/>live screen updates"]
+  end
+
+  subgraph access["Identity"]
+    direction LR
+    COG["<b>Cognito</b><br/>PKCE for people,<br/>client credentials for systems"]
+    AVP["<b>Verified Permissions</b><br/>Cedar policies"]
+  end
+
+  subgraph api["API layer"]
+    APIGW["<b>API Gateway HTTP APIs</b><br/>one per component, contract-first OpenAPI 3.1, TMF630 style"]
+  end
+
+  subgraph compute["Compute: AWS Lambda, Python 3.13, Pydantic v2, Powertools"]
+    direction LR
+    FN["<b>Component functions</b><br/>catalogs, ordering, projects, party,<br/>billing, inventory, models, notifications"]
+    COORD["<b>Plan coordinator</b><br/>starts the next eligible steps"]
+    DUR["<b>Lambda Durable Functions</b><br/>one execution per plan item,<br/>waits weeks for callbacks"]
+    HUB["<b>Integration hub functions</b><br/>REST and queue connectors, polling,<br/>signed callbacks, JSONata mappings"]
+  end
+
+  subgraph messaging["Messaging: CloudEvents 1.0, AsyncAPI 3.0"]
+    direction LR
+    BUS["<b>EventBridge</b><br/>custom event bus"]
+    SQS["<b>SQS</b><br/>queue and dead-letter queue<br/>per consumer"]
+    SCHED["<b>EventBridge Scheduler</b><br/>timers and sweepers"]
+  end
+
+  subgraph data["Data"]
+    direction LR
+    DSQL[("<b>Aurora DSQL</b><br/>catalogs, orders, plans, projects,<br/>outbox; separate cluster<br/>for notifications")]
+    DDB[("<b>DynamoDB</b><br/>idempotency, callback matching,<br/>rate limits, simulator state")]
+    S3[("<b>S3</b><br/>project documents,<br/>uploaded OpenAPI files")]
+    SM["<b>Secrets Manager</b><br/>all credentials and model keys"]
+  end
+
+  subgraph agents["AI agents"]
+    direction LR
+    RUNTIME["<b>Bedrock AgentCore Runtime</b><br/>Google ADK, Python;<br/>a sample agent today"]
+    GW["<b>AgentCore Gateway</b><br/>component APIs as MCP tools"]
+    LLM["<b>LiteLLM</b><br/>model chosen in the model registry"]
+    PROVIDER["<b>Any model provider</b>"]
+  end
+
+  subgraph external["External systems"]
+    direction LR
+    EXT1["<b>Fulfillment</b><br/>Cosmos, OSO"]
+    EXT2["<b>Billing</b><br/>NRM"]
+    EXT3["<b>Records</b><br/>inventories, customer master"]
+    EXT4["<b>Email</b>"]
+  end
+
+  subgraph operate["Build and operate"]
+    direction LR
+    CDK["<b>AWS CDK</b><br/>TypeScript, cdk-nag"]
+    OBS["<b>CloudWatch + X-Ray</b><br/>logs, metrics, traces"]
+    LF["<b>Langfuse</b><br/>agent traces"]
+  end
+
+  BUS --> SQS
+  COORD -->|start, signal| DUR
+  DUR -->|call system| HUB
+  RUNTIME --> GW
+  RUNTIME --> LLM
+  LLM --> PROVIDER
+
+  clients -->|"pages, API calls and live updates"| edge
+  clients -->|sign in| access
+  edge -->|API calls with a JWT| api
+  CPQ -->|product orders| api
+  agents -->|approved tools only| api
+  api --> compute
+  compute -->|check every request| access
+  compute <-->|"publish and consume events"| messaging
+  compute -->|"read and write"| data
+  compute <-->|"REST, queues, signed callbacks"| external
+
+  classDef client fill:#fff3e0,stroke:#ef6c00,color:#4e2600
+  classDef aws fill:#e3f2fd,stroke:#1565c0,color:#0d2b4d
+  classDef store fill:#e8f5e9,stroke:#2e7d32,color:#1b3d1e
+  classDef ext fill:#f3e5f5,stroke:#7b1fa2,color:#2a0a33
+  classDef planned fill:#eceff1,stroke:#607d8b,color:#263238,stroke-dasharray:5 5
+  class STUDIO,PORTAL client
+  class CPQ,EXT1,EXT2,EXT3,EXT4,PROVIDER ext
+  class CF,APPSYNC,COG,AVP,APIGW,FN,COORD,DUR,HUB,BUS,SQS,SCHED,CDK,OBS,LF,RUNTIME,GW,LLM aws
+  class SITE,DSQL,DDB,S3,SM store
+  classDef layer fill:#fafafa,stroke:#b0bec5,color:#263238
+  class clients,edge,access,api,compute,messaging,data,agents,external,operate layer
+```
+
+The full list of tools and versions is in [Tech stack](#tech-stack). CPQ can
+also place orders straight onto an SQS queue. Data models and request flows are in the
+[architecture brief](docs/architecture/architecture-brief.md).
 
 ### Catalog-driven orchestration — the heart of the system
 
@@ -432,7 +604,8 @@ Status as of 2026-12-28, from the [roadmaps](docs/roadmap/),
 | Order operations, umbrella cockpit and project status screens (Studio and Portal) | **Deployed.** Open [Studio](https://d3ilccxboutahx.cloudfront.net) or the [Project Portal](https://d1c89ifg7dyng9.cloudfront.net) and sign in with a Galaxy account |
 | PM assignment queue, handoff and closure checklists | **Deployed, archived** |
 | Order reads limited to a project manager's assigned customers | **Deployed, archived** |
-| ADK agents, AgentCore Gateway, the rest of Studio and Portal, bulk operations and the other stakeholder gaps | **Planned** ([full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md)) |
+| Agent runtime and AgentCore Gateway, with a sample agent | **Deployed, archived.** The live end-to-end agent checks are still to be run |
+| Component agents and the copilot, the rest of Studio and Portal, bulk operations and the other stakeholder gaps | **Planned** ([full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md)) |
 
 ---
 

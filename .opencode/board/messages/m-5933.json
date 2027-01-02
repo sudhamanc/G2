@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:13:34.946Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: docs PASS from tech-writer",
+  "body": "Delivered tasks 8.1, 8.2 and 8.3: agents/sample-agent/README.md, agents/sample-agent/evals/README.md, docs/runbooks/agent-runtime-and-mcp-gateway.md and docs/demo/add-agent-runtime-and-mcp-gateway.md. The READMEs cover module layout, names-only env table, per-request profile resolution, the gateway targets/allowlists, the confirmation/permission gate, the audit table, eval format/seven cases/PENDING/exit rules, commands and adoption. The runbook covers what changed, deploy order and release gate, operator binding/secret actions, deploy-stage smoke checks (/ping Healthy), troubleshooting, rotation, rollback/teardown, cost note and residual risk status. The demo walks the proposal story beat by beat with exact steps and observable results. Only the four declared files were written; no code, tests, tasks.md, design.md, proposal.md or specs edited.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "2287a459-e1ca-4785-99d1-8e6f911a5a2e",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5933"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:20:18.834Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: requirements PASS from product-analyst",
+  "body": "All five spec-validator findings corrected in proposal.md and the two delta specs; npx openspec validate add-agent-runtime-and-mcp-gateway --strict passes (exit 0), status shows proposal:done and specs:done. SV-01: agents/sample-agent's allowlist now includes the product-specification update tool as its one side-effecting tool (proposal Impact; ai-agents req 10 description and scenario GIVEN), and the tool-absence scenario uses deleteProductSpecification (no delete tool), so the side-effecting refusal is by the permission model, the eval safety case can fail when the guard is removed, and the roadmap demo value stays observable. SV-02: model-registry's unreachable-secret-store scenario no longer requires the resolution error to name the profile (delivered 503 SecretStoreUnavailable names no profile; services/** and contracts are unchanged); the runtime's own configuration error names the requested profile. SV-03: the unreachable bound-to-nonexistent-turbo scenario is replaced by the reachable dangling-secret-reference case (secret deleted out of band) plus a defensive out-of-band-removal scenario with an explicit trigger. SV-04: proposal states AgentCore is consumption-billed per vCPU-hour and GB-hour of active use with no minimum fee and no standing or always-on charge, notes an active session consumes billed resources, and restates the standing-hourly-charge ADR rule. SV-05: proposal drops the identity_audit_entry assumption; the refusal-and-outcome record is written by enforcement code inside row 8's writes scope (agents/sample-agent or shared runtime/eval helpers; packages/agent-tracing), with storage surface and execution-role grant fixed by design. Session id: ses_d3022605ffe6F25N3znqyeL99. Remaining risk: the deterministic evaluation mode and the acting-user identity path through the gateway remain design decisions; a pre-existing strict warning in the product-ordering main spec is unrelated.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "1952f8a9-73ee-4fe5-964d-03efcac9c7e7",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5247"
+}

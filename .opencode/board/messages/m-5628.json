@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T12:17:49.008Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.1 shared admin components and Role definitions screen ready for verification",
+  "body": "Task 2.1 complete. Files: apps/studio/src/components/AdminScreenFrame.tsx (title h2, description p, data-testid root, children slot), apps/studio/src/components/RefusalBanner.tsx (role=alert; prefix, reason, message, correlationId as React text under <prefix>/-reason/-message/-correlation-id; correlation id line omitted when null), apps/studio/src/features/role-definitions/{roleDefinitionsQueries.ts,RoleFormDialog.tsx,RoleDefinitionsScreen.tsx}, apps/studio/src/test/adminComponents.test.tsx (5 tests, red->green observed), apps/studio/src/test/roleDefinitionsScreen.test.tsx (15 tests, red->green observed). Risky spots to check: (1) RoleGate wraps RoleDefinitionsScreen so a gate miss renders delivered access-refused naming admin with zero calls and no role-definitions-screen testid; (2) read 403 -> role-definitions-access-refused with server reason/correlationId and removeQueries on queryKey[0]==='admin'; (3) 400/409 refusal -> RefusalBanner role-form-error keeping form values, onSettled invalidation refreshes roles; 503 -> ErrorState role-form-error-state with Retry reusing the same PendingCommand key and body; 403 save -> onAccessRefused switches the screen to AccessRefused and unmounts the dialog; (4) system role edit renders role-form-name-readonly with no role-form-name input and sends only description in the PATCH; non-system rename/description and create send no isSystem/id/href; empty diff closes with no request; blank/whitespace name shows Role name is required. on role-form-name-error with aria-invalid/aria-describedby and focus, no POST. Checks run from checkout root: npm run lint -w apps/studio PASS; npm run typecheck -w apps/studio PASS; npm run test -w apps/studio PASS (27 files, 548 tests); npm run build -w apps/studio PASS.",
+  "refs": [
+    "apps/studio/src/components/AdminScreenFrame.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5628",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:10.134Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:10.840Z"
+}

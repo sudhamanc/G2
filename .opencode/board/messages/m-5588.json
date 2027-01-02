@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:54:41.618Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from devops-engineer",
+  "body": "Task 4.1 done within the granted three-file scope: seed.py adds ADMIN_ROLE/ADMIN_ROLE_DESCRIPTION and calls store.ensure_system_role beside the customerProjectManager get-or-create; store.py protocol and DsqlSeedStore gain ensure_system_role (insert as is_system=true when absent via unchanged get_or_create_role; existing non-system row converged with one parameterized UPDATE identity_role SET is_system = true, description = %s WHERE name = %s AND is_system = false; system rows untouched); test_seed.py adds fake-store support and six tests covering admin is_system=true + canonical description, one-row idempotent re-run, existing non-system admin correction (other non-system role untouched), and the DSQL insert/correction/system-row statements. No new group, user, identity_user_role row, migration, resource, IAM or secret; no string-built SQL. Remaining risk: the seed is not yet run on dev (task 7.1 operator gate) and mypy --strict over tests has pre-existing errors (7 on base, 8 with the new galaxy_seed.store test import); the configured package scope mypy --strict src is clean. Only the three declared files were modified by this session; sibling sessions' changes elsewhere in the worktree were not touched.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "382a5d6c-0e2a-4940-be5e-0403337c9910",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5588"
+}

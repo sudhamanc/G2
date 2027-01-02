@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T16:44:43.862Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test-stage suites and report ready for review",
+  "body": "Test-stage suites and report ready: test files and factory/test-report.md. Suites green; traceability matrix covers all 58 scenarios and 5 review-focus items; see handoff checks. Risky spots: generator subprocess/copied-module fixtures, real guard via LocalGateway, cloud skip. Advisories recorded in report.",
+  "refs": [
+    "tests/contract/test_agent_runtime_and_mcp_gateway.py",
+    "tests/integration/test_agent_runtime_and_mcp_gateway.py",
+    "tests/security/test_agent_runtime_and_mcp_gateway.py",
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5958",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T17:07:42.478Z"
+}

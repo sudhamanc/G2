@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-02T00:58:30.865Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "deploy report for add-agent-runtime-and-mcp-gateway: released 2597de81, smoke passed",
+  "body": "Updated only openspec/changes/add-agent-runtime-and-mcp-gateway/factory/deploy-report.md. Task 9.1: node scripts/release.mjs apply --target=dev attempt 1 exited 1 at docker push (unexpected EOF) publishing SampleAgentRuntime/AgentRuntimeArtifact, no change set for Galaxy-dev-AgentRuntime; supervisor granted one retry; attempt 2 exited 0 'Released 2597de81 to dev. Smoke test passed.' Galaxy-dev-AgentRuntime CREATE_COMPLETE, 13 changes (1 Gateway, 2 GatewayTargets, 1 Runtime, 1 guard Lambda, 1 DynamoDB audit table, 1 log group, 3 roles, 2 policies). Baseline (3 modifies) and PortalEvents (2 modifies) applied in place, no delete or replace, no standing-charge resource. Shared smoke passed (health 200 version 71c779f78265b145, three TMF 401 probes, Studio/Portal and intake-routing checks, exit 0). Task 9.2: offline verification from cdk-outputs.dev.json and the release template (5 outputs, secret name only in GALAXY_M2M_SECRET_NAME, runtime client id absent from ComponentM2mClientIdList, additive ModelRegistry audience, CUSTOM_JWT allowedClients runtime client, interceptor passRequestHeaders REQUEST+RESPONSE, target allowedRequestHeaders X-Correlation-Id/Idempotency-Key, no credentialProviderConfigurations, audit table PAY_PER_REQUEST TTL PITR off, guard python3.13 arm64 14-day log group, PUBLIC network), plus unauthenticated probes (gateway 401 Missing Bearer token, runtime data plane 401 Missing Authentication Token). Risky spots to check: 10 live smoke legs incl. VI-1/VI-2/VI-5, gateway logging A-6 and first green CI agent-evals run (gh run list returned [] for the branch) are recorded operator-pending with exact steps; both release attempts must be recorded (they are). Please confirm the report matches the observed runs and contains no secret value or token.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/deploy-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6215",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-02T01:18:02.003Z"
+}

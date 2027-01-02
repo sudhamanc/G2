@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T10:51:34.364Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "processFlowSpecification stays absent; the demo script is corrected; events with siteId are the ones the contract declares",
+  "body": "Decisions in openspec/changes/bind-plan-items-to-their-site: (1) The service keeps omitting the contract-optional processFlowSpecification (optional in the orchestration OpenAPI, TMF701 v4 optional since v4.1, absent from the plan read); scripts/demo-walking-skeleton.py, the demo guide PASS list and tests/integration/test_walking_skeleton_demo.py stop expecting it instead of the service returning it. Rejected alternative: adding the field to the plan read (a different change, not in roadmap row 10). (2) Only plan-item events that already declare siteId carry the site (PlanItemStateChangeEvent, PlanItemDateChangeEvent, PlanItemAtRiskRaisedEvent, PlanItemAtRiskClearedEvent); items without a site publish them without the attribute. PlanItemFalloutEvent, PlanJeopardy* and PlanMilestoneReachedEvent are unchanged - adding siteId to them is a follow-on contract change. (3) Contract edits are description-only (Job.siteId, ManualTask.siteId, the three event bodies): no schema or operation change. The generated client packages/api-clients/src/generated/orchestration.ts repeats those descriptions as comments and is outside row 10's reserved writes - a write-scope question for the director, with no behavior depending on it. Refs: openspec/changes/bind-plan-items-to-their-site/proposal.md (Assumptions A4, A5, A7), openspec/changes/bind-plan-items-to-their-site/specs/orchestration/spec.md, contracts/openapi/orchestration.yaml, contracts/asyncapi/orchestration.yaml, scripts/demo-walking-skeleton.py",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/proposal.md",
+    "openspec/changes/bind-plan-items-to-their-site/specs/orchestration/spec.md",
+    "contracts/openapi/orchestration.yaml"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5474"
+}

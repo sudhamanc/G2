@@ -746,7 +746,7 @@ plan-item function uses it for the delivered `/invoke` + `/poll` seam.
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | router | JWT verification; audience = PKCE web client + the orchestration M2M client id |
 | `IDEMPOTENCY_TABLE_NAME` | router + coordinator | shared `galaxy-idempotency` table |
 | `GALAXY_DEDUPE_TABLE` | coordinator | shared `galaxy-event-dedupe` table (claim `{coordinator}#<eventId>`) |
-| `GALAXY_HUB_PUBLISH_URL` | router + coordinator | hub-boundary publish endpoint (ADR-0001) |
+| `GALAXY_HUB_PUBLISH_URL` | router + coordinator + plan-item | hub-boundary publish endpoint (ADR-0001) |
 | `GALAXY_HUB_URL` | router + coordinator + plan-item | the hub base URL — the resolution query (`GET /tmf-api/integrationHubManagement/v5/capabilityResolution`, plan builder on the router and coordinator paths) and the seam (`/invoke` with `callbackId`, `/poll`, plan-item) — fixed target, no SSRF surface |
 | `GALAXY_SERVICE_ORDERING_API_URL` | coordinator | service-order read + `fulfillmentStatusReport` receiver (fixed base) |
 | `GALAXY_PRODUCT_ORDERING_API_URL` | coordinator | product-order progress reports and the date-refresh branch order read (fixed base) |

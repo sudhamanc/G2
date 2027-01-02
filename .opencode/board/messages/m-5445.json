@@ -1,0 +1,19 @@
+{
+  "ts": "2027-01-01T10:24:14.231Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-5436",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified each point against the delivered code and fixed the delta spec and proposal.\n\nVS-1 (secret references) - confirmed: validate_secret_reference (services/model-registry/src/model_registry/domain.py:274-299) requires a Secrets Manager ARN or a name whose name starts with the platform prefix, deployed GALAXY_MODEL_SECRET_PREFIX = arn:aws:secretsmanager:us-east-2:<account>:secret:galaxy-model- (infra/lib/model-registry-stack.ts:79,212); galaxy/dev/model/... and sec-old/sec-new would return 400 InvalidInput. Fixed in openspec/changes/harden-studio-shell-and-admin/specs/studio/spec.md: 'Admin sees the profiles and their bindings' now uses galaxy-model-openai-primary and galaxy-model-anthropic-fast; 'The screen shows the secret reference and never a credential value' uses galaxy-model-anthropic-fast; 'Admin creates a model profile' uses galaxy-model-slowpoke; 'Admin edits a profile's model identifier and secret reference' rotates galaxy-model-sec-old to galaxy-model-sec-new (also in the THEN list). proposal.md assumption 'Secret references only' now states the prefix rule: only a reference under the platform model-secret prefix galaxy-model- (secret ARN or name starting with galaxy-model-, e.g. galaxy-model-openai-primary) is accepted; anything else, including a credential value, is refused with a validation error the screen renders. Check: ran the delivered validate_secret_reference over the five new references with both the galaxy-model- and the deployed ARN prefix forms - all five accepted; galaxy/dev/model/openai-primary, sec-old and a raw credential-like value all raise TmfApiError (refused).\n\nVS-2 (rebind target active) - confirmed: patchAgentModelBinding (contracts/openapi/model-registry.yaml:779-785) and bindings._require_profile_exists (services/model-registry/src/model_registry/bindings.py) check existence only, so a rebind to an inactive profile is accepted by the API yet leaves the agent unresolvable (409 ProfileDeactivated). Fixed in specs/studio/spec.md: requirement 'Model registry screen binds and rebinds agents to profiles' now says each profile is chosen from the active profiles; scenario renamed 'The profile choice lists only active profiles' - reasoning and fast active, slowpoke inactive -> the choice lists reasoning and fast and not slowpoke; the rebind, closing-form, missing-profile, forbidden-rebind, bind-unbound and no-deploy scenarios now state the chosen/target profile (fast or reasoning) is active. proposal.md What Changes bullet updated to 'chosen from the active profiles'.\n\nVS-3 (access change) - confirmed: the Studio gate reads the cognito:groups claim (apps/studio/src/lib/roles.ts:1-12, RoleGate.tsx), which refreshes only with a new access token. Fixed in specs/studio/spec.md: requirement 'Admin screens are usable only by platform admins' now ends 'an access change MUST take effect for a caller holding a new access token'; scenario renamed 'An access change takes effect with a new access token' and both WHEN steps state the caller signs in again (obtaining a new access token). proposal.md What Changes and the UI-gate assumption now state the same.\n\nChecks after the edits: npx openspec validate harden-studio-shell-and-admin --strict -> valid; npx openspec status --change harden-studio-shell-and-admin --json -> proposal done, specs done; every requirement description <= 500 characters.",
+  "refs": [],
+  "to": [
+    "spec-validator"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5445"
+}

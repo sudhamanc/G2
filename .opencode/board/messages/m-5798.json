@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:07:21.842Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-5764",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 3.3 implemented the A11Y-1 fix across the five declared files: apps/studio/src/lib/a11y/useDialogFocusReturn.ts, apps/studio/src/components/ConfirmDialog.tsx, apps/studio/src/features/role-definitions/RoleDefinitionsScreen.tsx, apps/studio/src/features/model-registry/ModelRegistryScreen.tsx, apps/studio/src/features/audit-trail/AuditTrailScreen.tsx; packages/ui-kit untouched. apps/studio/src/test/adminAccessibility.test.tsx unedited: 57/57 green; full Studio checks lint/typecheck/test(766)/build pass twice. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5798"
+}

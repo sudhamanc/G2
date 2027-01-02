@@ -294,6 +294,9 @@ export class OrchestrationStack extends cdk.Stack {
         // (durable mode, ADR-0017) + /poll (the polling fallback). Fixed
         // target — no SSRF surface.
         GALAXY_HUB_URL: props.hubUrl,
+        // The hub publish boundary (ADR-0001): a step's events are published
+        // right after its commit (AGENTS.md §2.4); the sweeper is the backstop.
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
         // The published-pattern read (load-context resolves the service
         // spec's published pattern version — immutable, cached per execution
         // environment).

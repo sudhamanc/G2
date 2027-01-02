@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:50:02.871Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from devops-engineer",
+  "body": "Task 6.4 complete. infra/test/capability-routing-stack.test.ts gains Galaxy-dev-AgentRuntime in DELIVERED_STACK_NAMES (alphabetical, 30 existing names kept) with docstring, test name, comment and expect(names).toHaveLength updated from 30 to 31; exact-set and no-capability-routing assertions unchanged and no other stack instantiated. The other three task files are unchanged from the verified implementation (additive galaxy.ts wiring, model-registry required agentRuntimeClientId prop and additive GALAXY_AUTH_AUDIENCE, model-registry test). Full infra suite 37 suites / 876 tests passes; typecheck, lint and synth (nag-clean, 31 stacks) pass. Board m-5899 replied, verified and closed. Remaining risk: none in declared files; review request m-5929 awaits the test-engineer stage.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "e23fb16d-5d69-4339-8236-e24fe6f38e26",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5930"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T22:17:41.909Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: final test stage PASS after DOCKER-CMD fix — docker arm64 build/container /ping verified, report updated",
+  "body": "Final test stage PASS after DOCKER-CMD fix (HEAD cbd5cb23; validation fec7fd5b-ff4d-47bb-a2c6-67a02ae05a87:1; digest 2abb00c2ce724fa317fc97c24480b3fdf363bb0e0f641e4580dcd992cea58619 stable before/after). Fresh this run: contract 23, integration 39+1 cloud skipped, security 30, combined integration+security 69+1 both orders, combined contract+integration+security 92+1; sample-agent 810 passed 0 warnings at 94% lines (incl. new Dockerfile regression); agent-tracing 98 at 97%; evals 6 pass/1 pending exit 0; infra full Jest 37 suites/876 passed; Studio security 15; plan-item-sites 61 (14+31+16, 39 unrelated idempotency warnings); Studio contract 10/integration 9/Vitest 766; Playwright e2e 3 skipped env-gated; package ruff/format/mypy, infra/Studio typecheck/lint, openspec strict and synth 31 stacks clean. Docker verification:  exit 0 (18.61s); image architecture=arm64 os=linux cmd=[/app/.venv/bin/python,-m,galaxy_sample_agent.runtime.app]; 1c3a0006d6fba565c3e93e104483212bd7e828375856cf9301818a2e5231a542; urllib GET /ping -> HTTP 200 {\"status\":\"Healthy\"}; container uid=10001(galaxy); tests/evals/internal evals/testing paths absent; container stopped and removed; image kept. factory/test-report.md updated with final digest, DOCKER-CMD/DEP-1/ADV-5 dispositions, Docker commands/output summary, 58 scenarios + RF-1..RF-5 mapped, latency baseline re-measured. Only factory/test-report.md changed by this stage. Risky spots: none in runtime code (Dockerfile CMD + test_packaging change only); deployed AgentCore runtime remains pending the release turn after the empty ROLLBACK stack is removed by a person.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6182",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T22:22:01.326Z"
+}

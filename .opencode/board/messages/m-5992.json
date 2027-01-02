@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:05:32.440Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-security PASS from security-reviewer",
+  "body": "Implementation security review PASS. No blocker or major finding. Verified in code and by fresh tests: pinned-RS256 caller auth at runtime and guard, gateway CUSTOM_JWT allowedClients limited to the runtime client, guard Authorization override forwarding only the acting user's token, guard no_acting_user short-circuit, runtime-owned confirmation of canonical arguments, fail-closed Verified Permissions gate for acting User, PutItem-only conditional audit with write-before-refuse, read-only runtime M2M identity with additive model-registry audience and absence from hub/component audiences, three scoped secrets with no value in env/logs/traces/audit, credential-free SHA-pinned CI workflow with pip-audit. Five minor advisories (ADV-1..ADV-5) posted on the board. Deployed-boundary checks deferred to deploy because AWS session expired.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "a30d9f15-b17d-41f8-b8a3-639531aa211c",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5992"
+}

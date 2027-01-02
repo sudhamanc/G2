@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:34:49.976Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: review-code PASS from code-reviewer",
+  "body": "Reviewed the whole harden-studio-shell-and-admin implementation at digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534 (unchanged before and after the review) against the studio delta spec (12 requirements, 56 scenarios), design (HLD + LLD), contracts and AGENTS.md §8. Every scenario is implemented as designed: grouped Operations/Admin navigation from NAV_AREAS filtered by useRoles/canSeeEntry, ADMIN_ROLES gate with zero requests on a gate miss, Role definitions / Model registry / Audit trail screens on the generated clients with loading/empty/refused/error-with-correlation-id-and-retry states, per-submission Idempotency-Key lifecycle (same key on retry, cleared on success/edit/400/409, no key on the connectivity test), 403/400/409/503 mapping and non-JSON 200 rejection, secret references only, active-profile bind/rebind, A11Y-1 focus return confined to apps/studio with packages/ui-kit unchanged, additive seed (admin system role) and deferred hosting lines with no new resource. Re-ran in this checkout: 766/766 Studio tests (33 files), Studio typecheck/lint/build exit 0, contract+integration+security 34 passed, seed 21/21, infra web-hosting 22/22, infra typecheck/lint exit 0, ruff and mypy clean on the seed, openspec validate --strict valid, Playwright spec compiles with 3 gated tests, traceability 56/56 with 0 unmapped. No delivered test assertion was weakened and no contract, package, manifest or shared-package change exists. Three advisory (minor/nit) findings only, no blocker or major; no TDD exemptions or root-cause claims were forwarded. Remaining risk: the reported 93.26% line coverage could not be independently re-measured here (coverage provider not installed in the checkout and the ephemeral npx vitest cannot resolve jsdom) so it is recorded as SKIP; the gated Playwright run and the deploy-stage operator gates (dev release, seed run on dev, hosted-Studio swap verification) were not executed.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "441ef3c0-2383-47ef-ab99-4917284aa2c3",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5906"
+}

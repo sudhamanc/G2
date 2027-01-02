@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:59:24.713Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "F12 and F13 fixed. New shared emitter runtime/metrics.py publish_metric_set replaces the three duplicated helpers. Verified against installed Powertools 3.41.0: each emission uses a fresh EphemeralMetrics with its own dicts (add_dimension -> add_metric -> flush_metrics -> clear_metrics in finally) under one process-wide threading.Lock, so concurrent /invocations threads cannot merge, mis-attribute or drop sets and a foreign Metrics() buffer is never read, flushed or cleared. Tests: tests/test_metrics.py (foreign-buffer isolation, two-thread concurrency producing two complete EMF documents with no loss and no warning, seam contract, failure containment, all call sites route through the shared emitter) and test_model isolation test. Neither tests/security nor tests/integration nor test-report edited; combined suite now passes in both orders.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "2dae7d9e-b612-4951-aa59-a61e6b0afc33",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6048"
+}

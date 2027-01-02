@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:37:28.521Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from backend-developer",
+  "body": "Task 1.1 done: additive AgentRequestContext.metadata merged into propagate_attributes (canonical keys win, None unchanged) and new usage.py CacheUsage/cache_usage_from_litellm (four LiteLLM usage shapes, zero-input ratio 0.0) re-exported at package root. Advisory: __all__ unchanged because delivered test_skeleton.py pins it and is outside task files. 98 tests, ruff, mypy clean; venv required uv sync --all-packages for the delivered example test.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "05797c8c-ac5a-4bf7-bb56-17f5f19b6ad5",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5559"
+}

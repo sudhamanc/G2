@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:34:40.962Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: requirements PASS from product-analyst",
+  "body": "All four second-validator findings corrected in proposal.md and specs/ai-agents/spec.md; npx openspec validate add-agent-runtime-and-mcp-gateway --strict passes (exit 0), status shows proposal:done and specs:done. SV-06 (director scope decision applied): ai-agents gains 'The notifications gateway target exposes exactly one caller-scoped read-only tool' with three scenarios; proposal records the registration in What Changes, notes the notifications spec requirement is unchanged and its carried-forward registration is delivered here, adds the target/tests to Impact, and states in Out of scope that the five list_my_notifications eval cases stay with the project-status agent (row 13). SV-07: requirement 1 rewritten as allowlist-based exposure with scenarios for the catalog target's three allowlisted operations, adding an allowlisted operation by configuration, and unknown-tool refusal; the proposal names the two targets this change registers (product-catalog allowlist listProductSpecification/getProductSpecification/updateProductSpecification; notifications allowlist exactly GET /notification) and leaves other targets to the rows that own their consuming agents. SV-08: requirement 2 distinguishes gateway inbound authentication (runtime service identity) from the forwarded calling-user access token with a new caller-token scenario; requirement 3's scenario uses the delivered allowlist tool getProjectSite. SV-09: proposal names agents/sample-agent and packages/agent-tracing as the in-scope landing paths; a new shared package requires an explicit scope amendment. Session id: ses_d3022605ffe6F25N3znqyeL99. Remaining risk: the deterministic evaluation mode and the refusal-record storage surface remain design decisions.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "f853925b-49bf-4fb6-8b30-860e72af4119",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5265"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:42:37.138Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: hld PASS from solution-architect",
+  "body": "Wrote design.md (Context, Goals/Non-Goals, Decisions D1-D9, Risks/Trade-offs, Migration Plan, Open Questions, then High-level design) for the Studio shell and admin screens within the delivered architecture. The HLD covers the component view (Mermaid flowchart, new vs existing), responsibilities and TMF mapping, the route map with nav grouping (Operations: Reference data, Orders, Umbrella orders, Fallout, Dead letter; Admin: Users and groups, Role definitions, Model registry, Audit trail) and role gating by the cognito:groups admin claim via the shared nav/guard definition and delivered RoleGate with Cedar policy as enforcement, four Mermaid sequence diagrams (sync rebind, async outbox event path, access-refusal gate and 403, 503/409 failure and idempotent retry), events and interfaces (Studio emits/consumes none; model-registry events unchanged; exact operations consumed with Idempotency-Key rules), data ownership, integration (same-origin CloudFront, guarded dev proxy, no simulators), agents/MCP (none), security (trust boundaries, UI-only narrowing of model registry reads, secret references only), NFRs with measurable budgets (p95/p99 read and write latency, first-read 1.5 s, bundle budgets, volumes, idle cost ~$0, no new hourly charge), AWS fit (us-east-2, no VPC/NAT, Free-plan, no cross-Region, no new resource), failure recovery (gate miss, 403, 400/409, 503 read/write, network, duplicate key, connectivity test, per-list audit isolation, unforwarded hosted path), the deferred hosting task (web-hosting-stack prefix + Studio API pick + runtime-config address, galaxy.ts modelRegistry endpoint) and the interim local-proxy path, test criteria, and 10 questions for detailed design. No new ADR: the change applies ADR-0048, ADR-0051, ADR-0024, ADR-0021 and ADR-0022 and introduces no new service, resource, pattern or deviation. Spec-validation advisories carried: dev seed has no admin identity_role row and no seeded profiles/bindings (demo/runbook preconditions), and the screen renders the server's reason/message/correlation id verbatim rather than the drifting fixture literals. Remaining risk: hosted Studio reaches no model-registry data until the deferred infrastructure task releases; demo/runbook use a locally run Studio through the dev proxy.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "1526ae3a-d195-4e73-9d8b-073b11c9faeb",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5465"
+}

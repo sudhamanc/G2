@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T22:22:24.238Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-code PASS from code-reviewer",
+  "body": "DOCKER-CMD fix cycle review PASS on digest 2abb00c2 and testRun 95ed03c0-73f2-4a5c-b724-c9336b62db26:1. DEP-1 fixed: Dockerfile CMD is [/app/.venv/bin/python,-m,galaxy_sample_agent.runtime.app] with no uv/sync tokens, no ENTRYPOINT, USER galaxy before CMD, EXPOSE 8080, no secrets. ADV-5 selective COPY verified in the built arm64 image: sample-agent tests/, evals/, package-internal evals/ and testing/ absent, venv imports resolve, GET /ping HTTP 200 Healthy as uid 10001, container removed. Regression test meaningful (fails on the old CMD, rejects resolution tokens). deploy-report facts verified (two failed attempts exit 1, empty ROLLBACK_COMPLETE stack blocks future releases until a person deletes it, no AgentCore resources created). Rest of change holds prior conclusions; fresh suites green (sample-agent 810 0 warnings, combined 92+1, integration+security 69+1 both orders, tracing 98, evals 6 pass 1 pending, infra 876, Studio 15); traceability 39+19. Only advisory findings remain (F3-F9, F11, F14, S1, new F15). m-6182 answered.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "c9aa3b01-e812-4da2-b9ec-742fe9eef68b",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6189"
+}
