@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:37:47.628Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-security PASS from security-reviewer",
+  "body": "Merged-tree review PASS (HEAD 6851193a): this change's security files identical to cycle 2 so threat-model hooks 1-15 hold; merge resolution additive (eventHub + modelRegistry beside Portal live-channel lines, no CORS, Portal CSP one wss:// host, unchanged resources, one exact-ARN ssm:GetParameter); reconciliation audit confirms NO live security check lost: M-2 keeps the fixed-range Studio proof 896ec001..9ee9e47d with stronger live current-tree assertions (15/15), M-1 pins current digests with the same range (10/10), M-3 isolates env without disabling agent-runtime auth (file untouched; both orders 70 passed/1 skipped); F-1 fixed. Digest d38eb0a3 matched before and after; testRun c0efe8e3:1. Advisories A-1 (m-6067), A-2 (m-6068). Full detail in factory/review-security.md.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "efadde0e-91aa-4d2c-beb4-d6f47f2e1ad9",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6346"
+}

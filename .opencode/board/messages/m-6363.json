@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:43:54.186Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-code PASS from code-reviewer",
+  "body": "Merged-tree re-review PASS (HEAD 6851193a): this change's product code, migrations, contracts, generated clients, portal, py-common, its stacks and scripts unchanged since round-2 PASS except the web-hosting conflict resolution (both features kept: eventHub + modelRegistry prefixes/picks/runtime keys, Portal one guarded wss:// host) and galaxy.ts (modelRegistry, eventHubApiEndpoint, portalLiveChannelUrl, AgentRuntimeStack), verified line by line; reconciliation commit 6851193a reviewed (M-1 pins the merged identity-access 1.4.0 digest with the fixed range 896ec001..9ee9e47d; M-2 keeps the fixed-range Studio proof and replaces five stale literals with equal-or-stronger live current-tree checks; M-3 env snapshot + env-restoring fixture, no assertion changed, agent-runtime file untouched). Confirmed: reconciliation preserved every live behaviour/security check, none removed or weakened, all moved assertions listed with reasons in the test report. Fresh runs: studio contract 10 + security 15, plan 31 / pair 70 passed 1 skipped both orders / trio 79, three main-merged security files 61, PM 1427, identity 433, py-common 738, security 54, contract 50, integration 22, PM affected 100, migrations 17+13, traceability 136/136; openspec valid. Advisories CR-1/3/4/5/6/7/8/9 and new CR-10 (report Run line names 2f2a4f62; run tree is 6851193a) remain advisory. SKIP: Schemathesis, Node/Playwright, secret_scan_gate. Residual: deploy 13.1/13.2 pending. Digest d38eb0a3 matched before and after; testRun c0efe8e3:1; validation 0d1e1b97:1.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "90f89b1f-ebe2-4842-843a-ac7537228083",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6363"
+}
