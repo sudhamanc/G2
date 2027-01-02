@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:49:36.487Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-5899",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in run e23fb16d-5d69-4339-8236-e24fe6f38e26: infra/test/capability-routing-stack.test.ts updated within the amended task 6.4 files - added 'Galaxy-dev-AgentRuntime' to DELIVERED_STACK_NAMES (alphabetical, 30 existing names kept), list docstring (31 stacks), test name and comment to 31, expect(names).toHaveLength(31); exact-set and no-capability-routing assertions unchanged. Observed red before the edit (expected length 30, received 31) then green (15/15); full infra suite 37 suites / 876 tests pass; typecheck, lint and synth (nag-clean, 31 stacks) pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5928"
+}

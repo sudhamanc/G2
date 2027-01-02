@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:04:20.199Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 2.3 delivered: runtime/model.py builds a fresh ADK LiteLlm per request from the resolved profile (model-string mapping incl. '/' ids and google/vertex/azure_openai aliases; api_base/timeout/max_tokens; apiKey raw-or-JSON secret; oauth2ClientCredentials exchange cached until expires_in-60s, client secret never passed to LiteLlm or logged), resolve-and-reject baseUrl/tokenUrl validation (https, no userinfo, loopback/link-local/private/metadata/6to4/IPv4-mapped rejected with zero calls; tokenUrl host must equal baseUrl host or be in ALLOWED_AUTH_HOSTS), and the one-hop fallback on timeout/connection/429/5xx only (no fallback on 400/401/403/404/Auth/Permission/BadRequest/NotFound/ContextWindow; unresolvable fallback raises FallbackProfileUnresolvable with both reasons and zero fallback calls; no third profile; model_fallback_used log record + ModelFallbackUsed/ModelFallbackFailed EMF metrics). VI-3 pinned against installed google-adk 2.17.1 / litellm 1.116.0: LiteLlm(model, **kwargs) pass-through asserted; no provider/base URL/model id literal in agent sources. Remaining risk: resolve validation does not pin the resolved IP into LiteLLM connections; OAuth token cache is process-local keyed (tokenUrl, clientId).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "e7273e1d-fb18-4bc1-8499-611ebb3f7267",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5717"
+}

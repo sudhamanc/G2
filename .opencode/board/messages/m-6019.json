@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:25:27.911Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-5994",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F1 in agents/sample-agent/src/galaxy_sample_agent/runtime/{model,entrypoint,audit}.py. Each module now publishes one EMF metric set per event through a _publish_metrics emitter: add_dimension/add_metric -> flush_metrics() (Powertools emits EMF only on flush) and clear_metrics() in a finally, so metric_set/dimension_set/dimension_sets are empty after every emission and no dimension leaks across requests in a warm container; Metrics now name namespace Galaxy and service sample-agent. Tests added: test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak (real Powertools Metrics, capsys parses the EMF JSON: Namespace Galaxy, ModelFallbackUsed, second emission carries only its own dimensions, provider state empty, no PowertoolsUserWarning); test_audit__write_failure_metric_is_emitted_as_emf_and_dimensions_do_not_leak; test_entrypoint__model_usage_metrics_are_emitted_as_emf_without_dimension_leak (two sequential turns fast->reasoning, no ModelProfile leak); RecordingMetrics fakes gained flush_metrics/clear_metrics and an autouse fixture isolates model/audit/entrypoint _metrics per test. Checks: uv run --directory agents/sample-agent pytest tests -q -> 803 passed, 0 warnings (the two PowertoolsUserWarning are gone); ruff check/format clean; mypy --strict src clean; tests/integration and tests/security for the runtime green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6019"
+}

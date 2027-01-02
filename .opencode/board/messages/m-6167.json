@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T21:25:21.412Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: test PASS from test-engineer",
+  "body": "Final test-stage run PASS on the merged tree with digest cebd2751 stable (validation receipt fec7fd5b-ff4d-47bb-a2c6-67a02ae05a87:1). contract 23, integration 39+1 cloud skipped, security 30, combined integration+security 69+1 both orders, combined contract+integration+security 92+1 (ADV-AGENT-ORDER fixed by clearing the Powertools class-level buffer in the integration fixture, no assertion loosened); sample-agent 809 at 94% 0 warnings, agent-tracing 98 at 97%, evals 6 pass 1 pending; infra full Jest 876 pass (INFRA-1 fixed, 31 stacks); Studio security 15 pass (STUDIO-1/2 fixed); plan-item-sites 61 pass; Studio contract/integration/Vitest pass; typecheck/lint/synth/strict validation clean; latency baseline within budgets. All 58 scenarios and RF-1..RF-5 mapped with 0 unmapped; report updated.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "4f19fcf7-53b9-48b0-83ed-daab1909c883",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6167"
+}

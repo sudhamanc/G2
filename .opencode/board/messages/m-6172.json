@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T21:28:50.269Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6166",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Post-merge review verified in this checkout on digest cebd2751 and testRun 4f19fcf7-53b9-48b0-83ed-daab1909c883:1 — sample-agent 809 passed 0 warnings; contract 23, integration 39+1 cloud skipped, security 30; combined integration+security 69+1 both orders; combined contract+integration+security 92+1 (fixture isolation verified, assertions retained); tracing 98; evals 6 pass/1 pending; infra full Jest 37 suites/876 passed; Studio security 15 passed; synth exit 0 31 stacks nag clean; typecheck/lint/ruff/format/mypy clean; openspec strict valid; traceability 39+19 rows all PASS with 69 ctr/int/sec and 81 unit refs present. Merged galaxy.ts/model-registry-stack.ts checked: only main's added lines (WebHosting modelRegistry: modelRegistry.apiEndpoint, public readonly apiEndpoint), our additive agentRuntimeClientId prop/audience, stackApiEndpoint helper and AgentRuntimeStack instantiation intact, no reformatting. INFRA-1 and Studio repairs minimal and non-weakening. Overall verdict PASS; report updated at factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6172"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:26:35.786Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-5598",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed per m-5626: agents/sample-agent/src/galaxy_sample_agent/runtime/app.py PING_RESPONSE is now {\"status\": \"Healthy\"} (line 50) and the module docstring updated; agents/sample-agent/tests/test_app_wrapper.py test_app_wrapper__ping_returns_healthy asserts {\"status\": \"Healthy\"}. Red-green observed: red AssertionError {'status': 'healthy'} == {'status': 'Healthy'}, then green. Checks: uv run --directory agents/sample-agent pytest tests/test_app_wrapper.py -q (22 passed); package pytest tests -q (220 passed); ruff check . and ruff format --check . clean; mypy --strict src clean (12 files). Only the two declared files changed; no other behavior change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5651"
+}

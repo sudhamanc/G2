@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:25:36.177Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: plan PASS from delivery-planner",
+  "body": "Validator advisory SV-15 resolved: tasks.md intro scope note and task 1.3 parenthetical now state that the target-spec generator paths are inside roadmap row 8 Writes via the row's infra/lib/agent-runtime entry added on main; the stale Workflow-follow-up scope-amendment bullet was rewritten as resolved and the declined-amendment relocation bullet removed. Only those 4 lines changed; all 30 tasks in 9 groups, owner tags, files lists, verify conditions, [after:] annotations and the binding galaxy.ts coordinator turn-taking rule (task 6.4 is the LAST infra task, additive lines only, file requested from the coordinator only when 6.4 is the sole remaining work before the final test run) are unchanged. Dispatch now exits 0 and validates all build assignments: ready 1.1, 1.2, 1.3, 1.4; deferred 2.1-6.4.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "99852449-6686-4c23-b054-b953fd7733b5",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5537"
+}

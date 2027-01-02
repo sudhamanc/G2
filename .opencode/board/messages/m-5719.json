@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:05:03.129Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 3.4 delivered: gateway_guard package (config, error_map, interceptor, handler) implements the REQUEST caller-token re-validation with the exact 401 no_acting_user / 400 invalid_request / 404 unknown_tool short-circuits, Authorization override, correlation and side-effecting-only Idempotency-Key forwarding, non-tools/call passthrough, RESPONSE error normalisation with guard-refusal passthrough, and logging of only method/tool/component/category/correlation id. 149 guard tests pass with 95% package coverage; ruff check/format and mypy --strict clean on gateway_guard, full package mypy and pytest green (612 passed). Package-wide ruff check/format report only sibling in-flight files runtime/adk_bridge.py and tests/test_adk_bridge.py (SKIP).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "f50ad7f3-23f1-4805-af73-60b468f91b99",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5719"
+}

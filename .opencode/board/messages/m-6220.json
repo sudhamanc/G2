@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T01:06:02.967Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "8955a15b-2e1f-4355-bdd0-c6a0eeac0573",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6220"
+}

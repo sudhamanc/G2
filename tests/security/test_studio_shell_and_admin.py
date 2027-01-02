@@ -83,7 +83,13 @@ MR_BASE = "/tmf-api/modelRegistryManagement/v1"
 IDEMPOTENCY_TABLE = os.environ.get(
     "IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-contract"
 )
-BASELINE_REFS = ("origin/main", "main")
+# The Studio change's own fixed commit range: its base on main (the parent of
+# its first implementation commit 807656bb) and its archived head 9ee9e47d.
+# The scope and additive-diff assertions describe what harden-studio-shell-and-admin
+# itself altered, so they compare these fixed commits, not the current checkout
+# against main; a later merged feature cannot trip them.
+STUDIO_CHANGE_BASE = "896ec0017d05ceee7f60ddf1c86564b61a8a8dd5"
+STUDIO_CHANGE_HEAD = "9ee9e47d970d2c37acf68de07376f616123b5f04"
 
 STUDIO = ROOT / "apps" / "studio"
 SRC = STUDIO / "src"
@@ -406,51 +412,28 @@ def _git(*args: str) -> str:
     return completed.stdout
 
 
-def _base_ref() -> str:
-    """The branch base: merge-base of HEAD with the main branch.
+def _studio_change_range() -> tuple[str, str]:
+    """The Studio change's own fixed commit range: base on main -> archived head.
 
-    Comparing against the branch base (not a fixed commit) keeps the scope and
-    additive-diff assertions scoped to this change when main's own changes
-    (for example the orchestration contract and service edits) are merged in.
+    The scope and additive-diff assertions describe what ``harden-studio-shell-and-admin``
+    itself altered, so they compare its base on main (``896ec001``, the parent of
+    its first implementation commit ``807656bb``) with its archived head
+    ``9ee9e47d``. A later feature merged into main therefore cannot trip them.
     """
-    for ref in BASELINE_REFS:
-        probe = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(ROOT),
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                f"{ref}^{{commit}}",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if probe.returncode != 0:
-            continue
-        merge = subprocess.run(
-            ["git", "-C", str(ROOT), "merge-base", "HEAD", ref],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if merge.returncode == 0 and merge.stdout.strip():
-            return merge.stdout.strip()
-    return "HEAD"
+    base = _git("rev-parse", "--verify", f"{STUDIO_CHANGE_BASE}^{{commit}}").strip()
+    head = _git("rev-parse", "--verify", f"{STUDIO_CHANGE_HEAD}^{{commit}}").strip()
+    return base, head
 
 
 def _changed_paths() -> set[str]:
-    base = _base_ref()
-    paths = set(_git("diff", "--name-only", base).splitlines())
-    paths |= set(_git("ls-files", "--others", "--exclude-standard").splitlines())
+    base, head = _studio_change_range()
+    paths = set(_git("diff", "--name-only", base, head).splitlines())
     return {path.strip() for path in paths if path.strip()}
 
 
 def _added_lines(relative_path: str) -> list[str]:
-    base = _base_ref()
-    diff = _git("diff", "--unified=0", base, "--", relative_path)
+    base, head = _studio_change_range()
+    diff = _git("diff", "--unified=0", base, head, "--", relative_path)
     return [
         line[1:]
         for line in diff.splitlines()
@@ -1392,7 +1375,8 @@ def test_studio_security__docs__accepted_residuals_recorded_with_owners_not_defe
         ROOT
         / "openspec"
         / "changes"
-        / "harden-studio-shell-and-admin"
+        / "archive"
+        / "2027-01-01-harden-studio-shell-and-admin"
         / "factory"
         / "threat-model.md"
     )

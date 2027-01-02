@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T00:59:42.259Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway archived to openspec/changes/archive/2027-01-01-add-agent-runtime-and-mcp-gateway",
+  "body": "Archived after deploy PASS (released 2597de81, smoke green). Delta specs synced to main: ai-agents +12 requirements (25 total), model-registry +1 added and 3 modified (10 total). Next: merge to main.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6217"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:26:00.311Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: prompt caching as a measured runtime capability that does not constrain provider choice (board m-1434)",
+  "body": "Decision (design.md Decisions #6, NFRs prompt caching, ADR-0054 D6; answered in m-1434/m-5450): prefix-stable prompt (static system instruction, deterministic sorted tool-schema list, volatile turns last; no timestamp/correlation/user id in the prefix); ADK ContextCacheConfig (ADK Python >= 2.8.0) emits cache_control injection points on the system instruction and last stable message via LiteLLM, which translates per provider (Anthropic/Bedrock cachePoint, Gemini explicit/implicit, dropped where unsupported). Target: >= 50% of input tokens as cache reads on turn >= 2 with a static prefix >= 1,024 tokens; sample agent static prefix <= 2,500 tokens. Hooks: cache usage on Langfuse trace/generation, live-eval cache-ratio case (pending without credential), deterministic prefix-hash test in CI. No model-registry contract change and no profile field: caching is capability-detected, so it does not constrain which profile an agent binds to; no separate ADR.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/design.md",
+    "docs/adr/0054-agent-runtime-and-mcp-gateway.md"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5453"
+}

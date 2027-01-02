@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T21:30:48.955Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-security PASS from security-reviewer",
+  "body": "Post-merge security review PASS on merged tree with digest cebd2751. Security-critical surface unchanged since cycle 3; merged Studio lines in galaxy.ts and model-registry-stack.ts are additive; GALAXY_AUTH_AUDIENCE remains webClientClientId,agentRuntimeClientId; hub audience PUBLISHER_REGISTRY only; gateway allowedClients runtime client only; guard, confirmation store, fail-closed gate, PutItem-only audit, three scoped secrets, metric dimensions and failure logs unchanged. Studio security-test repair strict: fixed Studio range 896ec001..9ee9e47d and archived threat-model path, 15 tests and 236 assertions before and after with no assert removed/added, no skip/xfail/allow-list; 15 passed. INFRA-1 pin keeps exact-set assertion; fixture isolation clears the Powertools class-level buffer without changing assertions. Fresh runs: security 30, contract 23, integration 39+1 cloud skip, combined 69+1 both orders and 92+1 all three, sample-agent 809 0 warnings at 94%, tracing 98, evals 6 pass 1 pending, infra 876, Studio security 15, typecheck, pip-audit 0, npm audit --omit=dev 0. Five minor advisories carried; deployed checks deferred because the AWS session is expired.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "01e7f43e-88ec-4b25-9e12-f7bb8f89481c",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6174"
+}

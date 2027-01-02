@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:15:41.398Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5598",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed — capital 'Healthy' is authoritative. Evidence: the current AWS Bedrock AgentCore 'HTTP protocol contract' page (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html, /ping - GET section, fetched 2027-01-01) makes the /ping status field required with values 'Healthy' (ready to accept new work) and 'HealthyBusy' (operational but busy with async tasks; keeps the session alive), with HTTP 200 and application/json. The lowercase 'healthy' came from the older 'Get started without the AgentCore CLI' FastAPI sample, not from the protocol contract. Design updated: openspec/changes/add-agent-runtime-and-mcp-gateway/design.md § Runtime HTTP contract now pins GET /ping -> {\"status\":\"Healthy\"} (always Healthy here — no background task; time_of_last_update omitted so the idle session timeout still fires), and VI-2 asserts status == 'Healthy'. Because the delivered runtime/app.py pins PING_RESPONSE = {'status': 'healthy'} and tests/test_app_wrapper.py asserts lowercase, a task 4.1 fix run is required (runtime/app.py literal + the ping test assertion; no other behavior change), and tasks.md's 4.1 verify and global constraint wording need the same casing update (planner's file — not edited by me). Design refs: design.md § Runtime HTTP contract, § Build-stage verification items VI-2, § AgentCore CDK shapes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5626"
+}

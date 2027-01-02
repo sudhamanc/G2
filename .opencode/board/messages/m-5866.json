@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:21:27.122Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from devops-engineer",
+  "body": "Created .github/workflows/agent-evals.yml (task 6.3): pull_request + push-to-main triggers with the seven path filters, single agent-evals job on ubuntu-latest, timeout-minutes 15, permissions contents: read, actions/checkout@v5 and astral-sh/setup-uv@v6 pinned to 40-hex commit SHAs with tag comments, uv sync --frozen, uvx pip-audit==2.10.1 over the exported agent dependency set gating only high/critical (fail closed on lookup errors), pytest --cov, deterministic eval runner, job env as designed, no provider/AWS credential keys, no GitHub secret reference, no pull_request_target. Only the declared file changed; synth nag-clean. Residual risk: pip-audit/OSV need outbound network in CI; the workflow has only been validated by YAML parse and local step execution.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "f9c834ca-9ea9-4ad6-b1db-cd8c7d85c37e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5866"
+}

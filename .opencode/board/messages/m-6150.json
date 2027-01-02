@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:56:06.718Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched test to test-engineer",
+  "body": "Assigned: 7.1,7.2,7.3,7.4",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "8eccee55-3ee3-4fa4-8edf-5357ee907162",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6150"
+}

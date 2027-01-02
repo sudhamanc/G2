@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:48:34.642Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from devops-engineer",
+  "body": "Task 6.2 implemented: SampleAgentRuntime L2 Runtime (sample_agent, PUBLIC network no VPC, CUSTOM_JWT discovery URL + web client id, lifecycle 900/3600, X-Correlation-Id header, exact 19-var non-secret env, arm64 Docker asset from agents/sample-agent/Dockerfile), SampleAgentRuntimeExecutionRole with exact design grants (three secret scopes, IsAuthorized on policy store ARN, PutItem on audit table ARN only), AgentRuntimeArn/AgentRuntimeId outputs, IAM5 written-reason acknowledgment. Tests 49/49 pass (44 from 6.1 green). AgentRuntimeStack not yet wired into infra/bin/galaxy.ts (task 6.4).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "03be0e30-3ac2-485e-b923-c83350d8c005",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5773"
+}

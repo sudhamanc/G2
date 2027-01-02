@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T13:26:46.996Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.3: sample-agent runtime/prompt.py and runtime/errors.py ready for test review",
+  "body": "Task 3.3 implemented with red-green TDD. Files: agents/sample-agent/src/galaxy_sample_agent/runtime/prompt.py, agents/sample-agent/src/galaxy_sample_agent/runtime/errors.py, agents/sample-agent/tests/test_prompt.py, agents/sample-agent/tests/test_errors.py. What to check: (1) prompt prefix is static and cacheable: SYSTEM_INSTRUCTION is a plain literal (AST-checked, no f-string), tool schemas restricted to the allowlist, sorted by name regardless of gateway order, reduced to {name, description, inputSchema}, canonical JSON (sort_keys, compact separators, ensure_ascii), prefix = instruction + '\\n\\n# Tools\\n' + schemas JSON, sha256 prefix hash identical across calls/orders, ceil(len/4) <= 2500 and len <= 10000; serializer fails closed on oneOf/anyOf/allOf and additionalProperties:true (list_my_notifications stays closed). (2) deterministic confirmation block built only from the stored proposal (id, tool, canonical sorted arguments, ISO-8601 UTC expiresAt) and validating as errors.ConfirmationBlock; it takes no model text or request input. (3) errors.py: RequestEnvelope/ResponseEnvelope extra=forbid, message 1..8000 non-blank, strict-bool confirm.approve, status/block pairing enforced (confirmation null when not applicable, required for confirmation_required, refusal block for refused), exact 10 configuration-error codes and 5 refusal reasons (pinned to audit.REFUSAL_REASONS), tool-error vocabulary pinned to gateway_client.TOOL_ERROR_CATEGORIES, correlation-id pattern ^[A-Za-z0-9._:-]{1,128}$ with fresh UUIDv4 on absent/malformed, error_body twice-pinned shapes. Risky spots: serializer rejection could surface if a future generated schema carries unsupported keywords; response envelope enforces status/block invariants (entrypoint task 4.2 must pass a confirmation block on confirmation_required and a refusal block on refused). Checks run green: ruff check, ruff format --check, mypy --strict src (24 files), pytest tests (677 passed), 100% line coverage on both new modules.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/prompt.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/errors.py",
+    "agents/sample-agent/tests/test_prompt.py",
+    "agents/sample-agent/tests/test_errors.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5745",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:09.567Z"
+}

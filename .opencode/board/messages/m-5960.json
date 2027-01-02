@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:52:50.546Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: test PASS from test-engineer",
+  "body": "Contract 23, integration 37 plus 1 cloud skipped, security 28 passed; sample-agent 787 at 93% lines, agent-tracing 98 at 97%, infra 876; evals 6 pass and 1 pending; strict validation valid; synth nag-clean; audits clean; all 39 ai-agents and 19 model-registry scenarios mapped to passing tests; digest be17e778 stable; all 18 review-request threads replied and fixed. Advisories OBS-1 and OBS-2 pre-existing.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "da6df564-3eef-4717-82b8-55aadf75c1a9",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5960"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T10:25:37.042Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1434",
+  "change": null,
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Prompt caching is now an explicit design item in openspec/changes/add-agent-runtime-and-mcp-gateway/design.md (Decisions #6, NFRs 'Prompt caching budget', Test criteria 'Prompt caching', Detailed-design question 5) and docs/adr/0054-agent-runtime-and-mcp-gateway.md (D6). What the design decides: (1) prefix-stable prompt construction in the shared runtime scaffold — static system instruction first, then a deterministic sorted tool-schema list built from the allowlist, volatile content (user turn, tool results) last; no timestamp, correlation id, user id or request value in the static prefix, so the prefix hash is stable across turns and sessions. (2) Provider caching through the LiteLLM path: the App sets ADK ContextCacheConfig (ADK Python >= 2.8.0; 1.x lacks the LiteLLM injection), which emits cache_control injection points on the system instruction and the last stable message; LiteLLM translates per provider (Anthropic/Bedrock cachePoint, Gemini explicit/implicit, ignored where unsupported). No model-registry contract change and no profile field: caching is capability-detected per provider, so it does not constrain provider choice and needs no separate ADR (recorded in ADR-0054 D6). (3) Measurable budget: on turn >= 2 of a multi-turn session with a static prefix >= 1,024 tokens, >= 50% of input tokens reported as cache reads (cache_read_input_tokens); sample agent static prefix (instruction + 3 tool schemas) <= 2,500 tokens. (4) Measurement hooks: cache read/creation usage on the Langfuse trace and generation; a live-eval case reporting cached-input ratio per case (pending when no provider credential is configured); a deterministic CI test asserting identical prefix hash across consecutive turns/cases. See docs/adr/0054-agent-runtime-and-mcp-gateway.md D6 and design.md sections Decisions, NFRs, Test criteria.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5450"
+}

@@ -1,0 +1,19 @@
+{
+  "ts": "2027-01-01T22:11:03.032Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-6177",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Root cause confirmed and reproduced on the pre-fix image (docker run cdkasset-b9f4673de6345f6b4d1c8148b057201e502b6da2acc23b44aacb904c6b14bc9d:latest -> 'Failed to build galaxy-workspace @ file:///app ... Failed to parse entry in group dev: galaxy-common ... is not a workspace member', exit 1). Fix in agents/sample-agent/Dockerfile: CMD is now [\"/app/.venv/bin/python\",\"-m\",\"galaxy_sample_agent.runtime.app\"] - starts the installed venv directly, no uv, no resolution/sync at runtime (also no ENTRYPOINT); the build-time uv sync --frozen --no-dev --extra agent_runtime --package galaxy-sample-agent line is unchanged. Concurrently addressed advisory ADV-5 inside the same two files: COPY now takes only the member pyproject.toml plus the package top-level *.py, runtime/ and gateway_guard/, so member tests/, member evals/ and the package-internal evals/ and testing/ seam packages are not in the image. Regression test in agents/sample-agent/tests/test_packaging.py: RUNTIME_CMD updated and new test_packaging__container_cmd_does_not_resolve_or_sync_at_runtime (asserts exact CMD, /app/.venv/bin/python, no uv/run/sync/lock/pip tokens, no ENTRYPOINT, UV_PROJECT_ENVIRONMENT=/app/.venv); red on old CMD ('assert [uv, run, ...] == [/app/.venv/bin/python, ...]', 2 failed 14 passed), green 16 passed. Evidence: docker buildx build --platform linux/arm64 -f agents/sample-agent/Dockerfile . -t galaxy-sample-agent:docker-cmd-fix --load exit 0; docker run -d --rm --name galaxy-sample-agent-dockercmd -p 18080:8080 galaxy-sample-agent:docker-cmd-fix; GET /ping -> HTTP 200 {\"status\":\"Healthy\"} with X-Correlation-Id header; image inspect Os=linux Arch=arm64 Cmd=[\"/app/.venv/bin/python\",\"-m\",\"galaxy_sample_agent.runtime.app\"] User=galaxy; inside container uid=10001, galaxy_sample_agent.runtime.app and gateway_guard.handler importable, galaxy_sample_agent.testing and galaxy_sample_agent.evals absent; container stopped after check. Full sample-agent suite: uv run --directory agents/sample-agent pytest tests -q -> 810 passed; ruff check ., ruff format --check ., mypy --strict src clean. Changed paths: agents/sample-agent/Dockerfile, agents/sample-agent/tests/test_packaging.py.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6179"
+}

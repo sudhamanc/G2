@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:52:04.432Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Implemented task 5.2: cases.py (Pydantic v2 extra=forbid YAML case schema loaded with yaml.safe_load, design defaults seed), runner.py (deterministic/live eval runner with PASS/FAIL/PENDING lines, summary, exit codes 0/1/2, --json, seam reset per case, real auth/profile/gate/IsAuthorized/gateway-client/guard/audit paths with doubles and ScriptedLlm) and tests/test_eval_runner.py (18 tests, red then green). Remaining risk: live mode with a real provider credential is implemented but not exercised; default seed profiles use neutral placeholder values to keep test_model's no-provider-literal scan green.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "796a632b-fadb-4915-81c7-663d5f761925",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5838"
+}

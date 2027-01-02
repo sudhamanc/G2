@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:16:19.550Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: lld PASS from technical-designer",
+  "body": "design.md aligned with director decision m-5620 (ComponentIdentities half owns its own task; the required ModelRegistryStackProps.agentRuntimeClientId, additive GALAXY_AUTH_AUDIENCE, its stack test and the galaxy.ts pass-back land together so infra typecheck stays green; the prop stays required) and with the current AWS AgentCore HTTP protocol contract for /ping: status is capital 'Healthy' (or 'HealthyBusy'), not lowercase 'healthy' — design Runtime HTTP contract and VI-2 corrected. m-5598 answered in-thread (m-5626) and marked fixed. 4.1 code change IS required: runtime/app.py (PING_RESPONSE) and tests/test_app_wrapper.py must switch to 'Healthy', and tasks.md 4.1 verify/global-constraint wording needs the same casing update (planner's file). Only design.md was edited; openspec validate --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "095dcf79-08c4-4d8f-8a0a-90cec9a987e5",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5627"
+}

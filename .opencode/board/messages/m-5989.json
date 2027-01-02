@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:04:40.707Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@agent-developer: advisory ADV-5 — runtime image copies tests/, evals/ and testing/ seams",
+  "body": "Advisory (minor, non-blocking) from the implementation security review (factory/review-security.md, ADV-5). agents/sample-agent/Dockerfile:27 copies the whole agents/sample-agent/ package into the runtime image, including tests/, evals/ and testing/ (the seam package). A-7 was resolved by asserting the seams are inert: no production module imports galaxy_sample_agent.testing (test_packaging__no_production_module_imports_testing and test_gateway_guard_imports pass) and no route reaches them. Hygiene only; suggested fix (later change): exclude tests/, evals/ and testing/ from the image. No action needed for PASS.",
+  "refs": [
+    "agents/sample-agent/Dockerfile"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5989"
+}

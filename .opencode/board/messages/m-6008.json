@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:07:46.290Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5865",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Review-code (attempt 1): .github/workflows/agent-evals.yml verified as delivered — pull_request + push-to-main with the seven path filters, single agent-evals job on ubuntu-latest, timeout-minutes 15, permissions contents: read, actions/checkout and astral-sh/setup-uv pinned to 40-hex SHAs with tag comments, uv sync --frozen, pip-audit==2.10.1 over the exported agent_runtime set with an OSV severity filter gating HIGH/CRITICAL and failing closed on lookup errors, pytest --cov, deterministic eval runner, job env as designed, no provider/AWS credential keys, no secrets. references, no pull_request_target. I re-ran the deterministic runner (6 PASS / 1 PENDING / exit 0). No finding. See review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6008"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:29:08.935Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Implemented task 5.1: evals/doubles.py (ScriptedLlm, LocalGateway running the real gateway_guard interceptor + component doubles, FakeModelRegistry, FakeSecrets, FakeTokenEndpoint, InMemoryPolicyClient, MemoryAuditSink, default_tool_documents) and evals/fake_components.py (FakeProductCatalog, FakeNotifications), proved by tests/test_eval_doubles.py. 38 new tests pass; package suite 761 passed; ruff check/format and mypy --strict src clean; coverage 87% on both new modules. Residual risk: LocalGateway serves an embedded mirror of the four allowlist-pruned tool documents, so task 7.1 must assert the generated target docs independently.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "245d03de-cde2-4281-bd73-775d861deacb",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5826"
+}

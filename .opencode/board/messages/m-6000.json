@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T17:07:30.864Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F8: model.run_with_fallback is dead production code duplicating entrypoint._run_fallback",
+  "body": "Advisory, non-actionable. model.py:627-805 has no production caller (tests only); entrypoint.py:902-1020 implements a second fallback with different default resolution wiring. Keep one implementation and test the surviving path. See review-code.md F8.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/model.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6000"
+}

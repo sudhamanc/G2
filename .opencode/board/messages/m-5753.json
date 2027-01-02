@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:29:28.431Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from devops-engineer",
+  "body": "Implemented the AgentRuntimeStack gateway half (CfnGateway with CUSTOM_JWT allowedClients=[agentRuntimeClientId] and no allowedAudience, one REQUEST+RESPONSE interceptor config with passRequestHeaders, two generated CfnGatewayTargets with the two allowed request headers and no credential provider, gateway-guard Lambda with AWSLambdaBasicExecutionRole only and no Function URL, gateway role lambda:InvokeFunction on the guard ARN only with source conditions, galaxy-agent-tool-audit table, GatewayUrl/GatewayId/AuditTableName outputs) and extended the stack test with 11 assertions plus 2 generator regressions; 44/44 tests pass. Remaining risk: the S3 payload branch above 32,768 bytes is implemented but dormant with the current contracts; runtime half and IAM5 acknowledgment belong to 6.2 and galaxy.ts wiring to 6.4.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "f6ec551d-c06c-45e4-a784-a8e156020455",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5753"
+}

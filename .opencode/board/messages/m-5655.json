@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:32:01.247Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-5572",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Update (run 587e826b): task 1.4 now PASS on the ComponentIdentities half only under director decision m-5620 (option B). Changed files are still exactly infra/lib/component-identities-stack.ts and infra/test/component-identities-stack.test.ts (RUNTIME_REGISTRY, ALL_REGISTRY, agentRuntimeClientId, AgentRuntimeClientId output, provisioner grant, PUBLISHER_REGISTRY-only hub audience). The model-registry prop/audience half is removed from 1.4 and moved to task 6.4 with the galaxy.ts pass-back; infra/lib/model-registry-stack.ts and infra/test/model-registry-stack.test.ts show no diff from HEAD. Checks in this run: jest component-identities-stack.test.ts 22/22 passed; npm --prefix infra run typecheck exit 0; npm --prefix infra run synth exit 0 cdk-nag clean; template inspection shows 14 Custom::GalaxyComponentM2MClient, agent-runtime resource props only ServiceToken/UserPoolId/ClientName/SecretName, no SecretString/ClientSecret keys, ComponentM2mClientIdList does not reference M2MClientagentruntime. Challenge m-5571 verified and closed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5655"
+}

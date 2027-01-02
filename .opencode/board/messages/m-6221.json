@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T01:08:18.631Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec PASS from spec-validator",
+  "body": "PASS: archived proposal and both deltas unchanged and consistent with the amended source row 8 Capabilities ai-agents, model-registry; synced main specs match (25 ai-agents incl. 12 added, 10 model-registry incl. the read-only service identity); all earlier findings remain corrected; counterexample (runtime M2M identity could write or join hub audience) refuted by Cedar Client denies admin actions, non-publishing RUNTIME_REGISTRY and delivered nine-mutation 403 tests. Advisory SV-17: row Status still planned (coordinator bookkeeping).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "8955a15b-2e1f-4355-bdd0-c6a0eeac0573",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6221"
+}

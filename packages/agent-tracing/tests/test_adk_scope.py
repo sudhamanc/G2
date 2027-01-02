@@ -167,6 +167,54 @@ def test_metadata_omits_absent_optional_fields(
     assert _propagate[0]["metadata"] == {"correlation_id": "corr-9"}
 
 
+def test_metadata_merges_request_metadata_alongside_canonical_keys(
+    _propagate: list[dict[str, Any]],
+) -> None:
+    request = AgentRequestContext(
+        agent_name="sample-agent",
+        operation="chat",
+        correlation_id="corr-123",
+        user_id="u-1",
+        session_id="sess-1",
+        order_id="po-1",
+        model_profile="fast",
+        metadata={"cache_read_input_tokens": "600", "cache_ratio": "0.50"},
+    )
+    with agent_trace_scope(_handle(_FakeClient()), request):
+        pass
+    assert _propagate[0]["metadata"] == {
+        "correlation_id": "corr-123",
+        "order_id": "po-1",
+        "model_profile": "fast",
+        "cache_read_input_tokens": "600",
+        "cache_ratio": "0.50",
+    }
+
+
+def test_metadata_none_preserves_delivered_attribute_set(
+    _propagate: list[dict[str, Any]],
+) -> None:
+    request = AgentRequestContext(
+        agent_name="order-intake",
+        operation="chat",
+        correlation_id="corr-123",
+        user_id="u-1",
+        session_id="sess-1",
+        order_id="po-1",
+        model_profile="fast",
+        user_input="what is the status of order po-1?",
+        metadata=None,
+    )
+    with agent_trace_scope(_handle(_FakeClient()), request):
+        pass
+    attrs = _propagate[0]
+    assert attrs["metadata"] == {
+        "correlation_id": "corr-123",
+        "order_id": "po-1",
+        "model_profile": "fast",
+    }
+
+
 def test_disabled_handle_emits_nothing(_propagate: list[dict[str, Any]]) -> None:
     handle = TracingHandle(enabled=False)
     with agent_trace_scope(handle, REQUEST) as scope:

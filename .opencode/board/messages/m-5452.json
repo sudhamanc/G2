@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:25:51.582Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: gateway authenticates runtime M2M identity; acting user's token forwarded via interceptor Authorization override",
+  "body": "Decision (design.md Decisions #2/#3, ADR-0054 D2/D3): one AgentCore Gateway (MCP, CUSTOM_JWT allowedClients = agent-runtime M2M client only) with per-component OpenAPI targets generated at synthesis from contracts/openapi + allowlist config (only allowlisted operations; product-catalog 3 ops, notifications exactly GET /notification as list_my_notifications; tool name = operationId with override). The acting user's token travels on X-Galaxy-Caller-Token; a request interceptor (passRequestHeaders) re-validates it (User principal only), refuses missing/invalid/Client-kind callers and sets the target Authorization header to the user token (documented interceptor override); a response interceptor normalizes errors naming component + category. OpenAPI targets carry no outbound credential provider. Alternatives rejected: M2M token to component (service-account bypass), OAuth 2LO outbound (service account), user token as gateway inbound (gateway would not authenticate the runtime). Build-stage verification item: prove the interceptor Authorization override reaches an OpenAPI target in deployed dev; documented fallback is an MCP Lambda egress target with the same allowlist-generated tool schema and interceptor validation.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/design.md",
+    "docs/adr/0054-agent-runtime-and-mcp-gateway.md"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5452"
+}

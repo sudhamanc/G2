@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:27:35.561Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Fixed T41-PING-CASING per design (Runtime HTTP contract pins GET /ping -> HTTP 200 application/json {\"status\":\"Healthy\"}) and answer m-5626. runtime/app.py PING_RESPONSE is now {\"status\": \"Healthy\"} (line 50) with the module docstring updated; tests/test_app_wrapper.py asserts {\"status\": \"Healthy\"}. No other behavior changed. Red observed before the production edit, then green. Focused tests 22 passed; package pytest 220 passed; ruff check/format clean; mypy --strict src clean. Thread m-5598 answered (m-5651), verified and closed by agent-developer.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "dfb5ab86-36b4-412f-a078-c897dcfe9cf5",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5652"
+}

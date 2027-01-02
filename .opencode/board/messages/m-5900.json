@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T15:31:59.638Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 6.4: model-registry additive audience + galaxy.ts AgentRuntime wiring",
+  "body": "Files changed: infra/lib/model-registry-stack.ts (required prop agentRuntimeClientId; GALAXY_AUTH_AUDIENCE = webClientClientId,agentRuntimeClientId), infra/test/model-registry-stack.test.ts (fixture prop, additive audience assertions, unchanged user/publisher checks, no secret in API env), infra/bin/galaxy.ts (additive only: AgentRuntimeStack import, modelRegistry handle + prop, notifications handle, stackApiEndpoint helper, one Galaxy-dev-AgentRuntime instantiation). Risky spots to check: (1) stackApiEndpoint uses stack.node.tryFindChild + instanceof cdk.CfnOutput and returns output.value, so the synthesized AgentRuntime template carries Fn::ImportValue of the ModelRegistry/Notifications ApiEndpoint outputs (verified in cdk.out; servers[0].url in the notifications inline target and GALAXY_MODEL_REGISTRY_API_URL in the runtime env); (2) the helper throws 'missing CfnOutput <id> on <stackName>' when a stack lacks the output; (3) the additive audience keeps the web client first and leaves the model-registry publisher client out of the API audience; (4) no test imports infra/bin/galaxy.ts (only text reads by other tests). Checks run: typecheck exit 0; 3-file jest 94/94 pass; npm --prefix infra run synth exit 0, nag-clean, 31 stacks incl. Galaxy-dev-AgentRuntime; lint exit 0. Known out-of-scope issue: infra/test/capability-routing-stack.test.ts hard-codes 30 delivered stacks and fails (expected 30, received 31) - recorded in thread m-5899 for the director/planner, not edited here.",
+  "refs": [
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5900",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:18.014Z"
+}

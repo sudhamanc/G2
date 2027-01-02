@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T01:12:46.742Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: test PASS from test-engineer",
+  "body": "Post-archive test-stage revalidation PASS on tree HEAD 8671b480 (main fe19ffe1 merged: one-line roadmap Capabilities adds model-registry). Validation receipt 8955a15b-2e1f-4355-bdd0-c6a0eeac0573:1; digest 270ab2e6 stable before and after. contract 23, integration 39+1 cloud skipped, security 30, combined integration+security 69+1 both orders and all three 92+1; sample-agent 810 passed 0 warnings at 94% incl. Dockerfile CMD regression; agent-tracing 98 at 97%; evals 6 pass 1 pending; infra 876; Studio security 15; plan-item-sites 61; Studio contract/integration/Vitest pass; ruff/format/mypy/typecheck/lint clean; strict validation valid for synced specs and archived change; traceability 58 scenarios and RF-1..RF-5 present. No project files edited; archived test-report read-only unchanged.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "ff26502f-e4d7-42be-b2d4-aa8f794961e5",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6224"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:26:00.384Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: deterministic CI evaluation harness; prop-driven AgentRuntime stack; galaxy.ts additive wiring as last infra task",
+  "body": "Decision (design.md Decisions #7/#8, ADR-0054 D7/D8): shared eval runner with deterministic mode (scripted ADK BaseLlm double, real gateway-guard/MCP client path against a local MCP server built from the same allowlist-pruned tool schema, real permission/confirmation gate with an injected PolicyClient implementing the delivered Cedar matrix, real audit writer against a local sink) run by .github/workflows/agent-evals.yml with no provider credential, per-case PASS/FAIL, non-zero exit on failure; live mode reports cases pending without a credential. infra/lib/agent-runtime-stack.ts is a prop-driven construct (component endpoints, allowlists, runtime client id, pool/policy-store inputs) so its synth test does not depend on infra/bin/galaxy.ts. galaxy.ts gets only additive wiring: agentRuntimeClientId prop on the existing ModelRegistryStack instantiation, the existing Notifications stack handle referenced for its ApiEndpoint output token, and one AgentRuntimeStack import + instantiation; scheduled by the plan as the last infra task under turn-taking with the coordinator. AgentCore Gateway/Runtime availability confirmed on the FREE plan in us-east-2 by account-plan-state and list-gateways/list-agent-runtimes probes.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/design.md",
+    "docs/adr/0054-agent-runtime-and-mcp-gateway.md"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5454"
+}

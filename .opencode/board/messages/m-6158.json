@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T21:12:01.644Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from devops-engineer",
+  "body": "Fixed INFRA-1: infra/test/capability-routing-stack.test.ts adds GALAXY_HUB_PUBLISH_URL to the pinned planItem.env key list to match the merged orchestration stack (main commit a221cd13 added it at orchestration-stack.ts:299). No other pinned key, value assertion, the 31-stack list or exact-set/no-capability-routing assertions changed; only the declared file changed. Red observed before the edit, green after: suite 15/15, full infra 37 suites 876 tests pass, typecheck/lint pass, synth 31 stacks nag clean. m-6151 replied and marked fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "e2470229-3332-4e82-98d8-dd9999910e50",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6158"
+}

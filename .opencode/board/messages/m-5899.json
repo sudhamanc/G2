@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T15:31:53.080Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: task 6.4 galaxy.ts wiring leaves infra/test/capability-routing-stack.test.ts red (30 -> 31 delivered stacks)",
+  "body": "Task 6.4 adds the one required AgentRuntimeStack instantiation (Galaxy-dev-AgentRuntime) to infra/bin/galaxy.ts per design Configuration / ADR-0054 D8. That makes the delivered stack count 31, and the out-of-scope test infra/test/capability-routing-stack.test.ts fails at line 372: expect(names).toHaveLength(30) received 31; its DELIVERED_STACK_NAMES list (line 59) omits Galaxy-dev-AgentRuntime. Every check of task 6.4's verify is green: npm --prefix infra run typecheck exit 0; npm --prefix infra test -- --runInBand test/agent-runtime-stack.test.ts test/model-registry-stack.test.ts test/component-identities-stack.test.ts 94/94; npm --prefix infra run synth exit 0 nag-clean with Galaxy-dev-AgentRuntime importing the ModelRegistry and Notifications ApiEndpoint export tokens. Tasks 1.4/6.1/6.2/6.3 and this task only changed declared files, and row 8 Writes lists bin/galaxy.ts but not capability-routing-stack.test.ts. Request: amend task 6.4 files (or route a fix run) to add Galaxy-dev-AgentRuntime to DELIVERED_STACK_NAMES and update the count comment/assertion to 31; the add-pm-assignment-and-checklists change updated this same file for PortalEvents (commit 2c372acb, m-4427). Work is complete and left in the tree; no out-of-scope file was edited.",
+  "refs": [
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-5899",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2027-01-01T15:43:50.375Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2027-01-01T15:49:37.139Z",
+  "closedTs": "2027-01-01T15:49:37.685Z"
+}

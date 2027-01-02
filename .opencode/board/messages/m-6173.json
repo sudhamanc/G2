@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T21:29:08.264Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-code PASS from code-reviewer",
+  "body": "Post-merge review PASS on merged tree (commit 7d5acf5a, main merged at 8028f67c) with digest cebd2751 and testRun 4f19fcf7-53b9-48b0-83ed-daab1909c883:1. Agent-runtime implementation unchanged since cycle 3; the only test delta is a fixture isolation in the integration suite (Metrics clear before/after, assertions retained) making the combined contract+integration+security run pass 92+1 skipped and integration+security 69+1 both orders. Merged galaxy.ts adds one main line plus our intact additive wiring; model-registry-stack delta is main's apiEndpoint only; INFRA-1 adds exactly GALAXY_HUB_PUBLISH_URL to the planItem env pin with the 31-stack pin unchanged; Studio repair scopes to the Studio change's fixed range and archived threat-model path with no assertion loosened. Full infra Jest 876 pass, synth 31 stacks nag clean, sample-agent 809 0 warnings at 94%, Studio security 15, traceability 39+19 PASS. Cycle-1..3 findings resolved; remaining F3-F9, F11, F14, S1 advisory. m-6153/m-6166 answered.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "25d644ad-8cc2-492e-8f73-1a7c886e5fcc",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6173"
+}

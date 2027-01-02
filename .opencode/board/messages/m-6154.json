@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T21:05:29.366Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: test FAIL from test-engineer",
+  "body": "Post-merge test-stage re-test FAIL. Digest 2efe8166 stable on the merged tree (main 547e0c58 merged at 11a9d50c). Agent-runtime suites pass on merged code: contract 23, integration 39 plus 1 cloud skipped, security 30, combined both orders 69+1, sample-agent 809 at 94% 0 warnings, agent-tracing 98 at 97%, evals 6 pass 1 pending; merged plan-item-sites and Studio tests mostly pass. FAIL because merged-tree infra full Jest has 1 failure out of 876 (INFRA-1: capability-routing-stack.test.ts planItem env pin omits GALAXY_HUB_PUBLISH_URL added by main orchestration fix) and main-origin tests/security/test_studio_shell_and_admin.py has 3 failures of 15 (STUDIO-1 diff-base, STUDIO-2 archived threat-model path). Both recorded in factory/test-report.md and board.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "8eccee55-3ee3-4fa4-8edf-5357ee907162",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6154"
+}

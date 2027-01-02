@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:57:55.576Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-6038",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F12 (with F13) in agents/sample-agent/src/galaxy_sample_agent/runtime/{metrics,model,entrypoint,audit}.py. New shared emitter runtime/metrics.py::publish_metric_set publishes one complete EMF metric set per event through a fresh EphemeralMetrics (Powertools' documented non-singleton AmazonCloudWatchEMFProvider alias, own metric_set/dimension_set/metadata_set/default_dimensions) and runs add_dimension -> add_metric -> flush_metrics -> clear_metrics under one process-wide threading.Lock, so concurrent /invocations threads cannot merge, mis-attribute or drop sets and the stdout EMF documents never interleave. A foreign Metrics() buffer (galaxy_common HandlerInvocation) is neither read, flushed nor cleared. The module-level _metrics attributes remain as injection seams (default None; a recording double receives the calls; a shared Metrics wrapper at a seam is ignored in favour of the fresh isolated provider so integration tests injecting a Metrics still pass). Tests added: tests/test_metrics.py (foreign-buffer isolation, two-thread Barrier concurrency producing two complete correctly-dimensioned EMF documents with no loss and no PowertoolsUserWarning, seam add/flush/clear contract, emission-failure containment, all three call sites route through the shared emitter) and tests/test_model.py::test_model__fallback_metric_is_isolated_from_a_foreign_shared_metrics_buffer (red before fix: ['HandlerInvocation','ModelFallbackUsed'] != ['ModelFallbackUsed']). Checks in this checkout: uv run --directory agents/sample-agent pytest tests -q -> 809 passed, 0 warnings; uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q -> 67 passed, 1 skipped (reverse order also 67 passed, 1 skipped); ruff check/format, mypy --strict src clean; deterministic evals 6 passed/1 pending exit 0. Neither tests/security/** nor tests/integration/** was edited; the security audit_write_failure regression is now order-independent because the audit emitter never touches the shared buffer.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6047"
+}

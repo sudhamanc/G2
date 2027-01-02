@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T21:06:59.267Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-6151",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified and fixed in run e2470229-3332-4e82-98d8-dd9999910e50. Confirmed at line 670 the planItem.env key pin omitted GALAXY_HUB_PUBLISH_URL while infra/lib/orchestration-stack.ts:299 emits GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl (main commit a221cd13; main's orchestration-stack.test.ts pin includes it). Change: infra/test/capability-routing-stack.test.ts line 676 adds 'GALAXY_HUB_PUBLISH_URL' to the pinned planItem.env key list only; every other pinned key and value assertion, the 31-stack list and the exact-set/no-capability-routing assertions are unchanged. Observed red first (expected keys omit GALAXY_HUB_PUBLISH_URL, received includes it) then green: test/capability-routing-stack.test.ts 15/15; npm --prefix infra test -- --runInBand 37 suites / 876 tests pass; npm --prefix infra run typecheck exit 0; lint exit 0; synth exit 0 with 31 stacks.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6156"
+}

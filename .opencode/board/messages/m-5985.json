@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:04:33.213Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@agent-developer: advisory ADV-1 — provider URL SSRF guard does not pin the validated IP",
+  "body": "Advisory (minor, non-blocking) from the implementation security review (factory/review-security.md, ADV-1). validate_provider_url in agents/sample-agent/src/galaxy_sample_agent/runtime/model.py:188-251 resolves the hostname and rejects blocked ranges before the call, but the validated address is not pinned; LiteLLM and urllib re-resolve at connect time, leaving a DNS-rebinding TOCTOU window. Actor is a platform admin (profile baseUrl), runtime is PUBLIC-network with no VPC or metadata endpoint. Evidence: unit test_model__provider_url_validation_rejects_the_ssrf_matrix passes; design A-2 wording also suggested pinning. Suggested fix (future change): pin the validated resolved address for the connection or connect by validated IP preserving SNI/Host. No action needed for PASS.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/model.py"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5985"
+}

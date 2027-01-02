@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T12:05:39.048Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.2: runtime M2M token, Secrets Manager cache, per-request profile resolution",
+  "body": "Task 2.2 review request. Files changed: agents/sample-agent/src/galaxy_sample_agent/runtime/m2m.py, agents/sample-agent/src/galaxy_sample_agent/runtime/secrets_cache.py, agents/sample-agent/src/galaxy_sample_agent/runtime/profile.py, agents/sample-agent/tests/test_m2m.py, agents/sample-agent/tests/test_secrets_cache.py, agents/sample-agent/tests/test_profile.py.\n\nWhat it does:\n- m2m.py: M2MTokenProvider reads GALAXY_M2M_SECRET_NAME (default galaxy/dev/agent-runtime/m2m-client-secret), GALAXY_M2M_CLIENT_ID, GALAXY_AUTH_TOKEN_ENDPOINT; POST form-encoded grant_type=client_credentials, 10 s timeout, in-memory token cache 55 min; errors name only the failing exception type (no secret or request body, cause/context None); no token or secret logged. Module default get_m2m_token/m2m_token_provider/reset_token_cache.\n- secrets_cache.py: SecretsCache keyed by the secret reference (ARN), TTL 300 s; changed reference fetched immediately; expired entry refetched; ResourceNotFoundException -> SecretFetchError(code=SecretReferenceMissing), AccessDenied/Throttle/timeout/other -> SecretStoreUnavailable; fetch returns pydantic SecretStr (str/repr hide the value; get_secret_value reveals); error text names only the reference identifier; no logs.\n- profile.py: resolve_agent_profile(agent, correlation_id, token_provider?, http?, base_url?, timeout_s=5.0) does GET {url}/tmf-api/modelRegistryManagement/v1/agentModelBinding?agent=<agent>&limit=1 then GET /modelProfileResolution/{profileName} on every call (no cache); headers Authorization Bearer <runtime M2M token>, X-Correlation-Id, Accept application/json; zero binding rows -> AgentNotBound; 404 -> ProfileNotFound; 409 reason ProfileDeactivated/SecretReferenceMissing -> same code; 401/403/token-provider failure -> RegistryUnauthorized; 503/500/other/timeouts/transport errors/malformed payloads -> RegistryUnavailable; ConfigurationError(code, message) defined in profile.py; messages name agent/profile only, never URL/body/token/credential. Also resolve_profile(profile_name, correlation_id, agent?, ...) resolution-only helper for the task 2.3 fallback path (no binding lookup).\n- Downstream contracts: model-registry HTTP seam is Callable[[method, url, headers, timeout_s], RegistryResponse(status, body)]; token provider seam is Callable[[], str]; secrets_cache returns pydantic SecretStr; SecretFetchError and ConfigurationError both carry .code and .message.\n\nRisky spots to check: (1) every ConfigurationError raise happens outside an except block so __cause__ and __context__ are None (no body/exception chaining leaks); (2) no cross-request binding/profile/token cache in profile.py (token caching lives in m2m.py only); (3) error matrix codes/messages against design Error model; (4) transport signature compatibility for FakeModelRegistry (task 5.1) and entrypoint wiring (4.2); (5) GALAXY_MODEL_REGISTRY_API_URL read from env when base_url is not passed; scheme is not validated (fixed stack config, not caller input).\n\nChecks run: uv run --directory agents/sample-agent pytest tests/test_m2m.py tests/test_secrets_cache.py tests/test_profile.py -q (73 passed); focused coverage 90% m2m, 89% secrets_cache, 90% profile (89% total); uv run --directory agents/sample-agent pytest tests -q (220 passed); ruff check . and ruff format --check . clean; mypy --strict src clean (12 files).",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/m2m.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5611",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:05.341Z"
+}

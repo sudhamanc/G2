@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:24:22.039Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: lld PASS from technical-designer",
+  "body": "SV-14 fixed: design.md line 16 'Writes scope' now lists infra/lib/agent-runtime alongside infra/lib/agent-runtime-stack.ts, matching the owner-amended row 8 Writes in docs/roadmap/full-platform.md. That single bullet is the only change (1 insertion, 1 deletion); no other design content, tasks.md, contracts or any other file was touched. openspec validate --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "df0b09a7-158a-4263-b108-67b4a742866b",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5528"
+}

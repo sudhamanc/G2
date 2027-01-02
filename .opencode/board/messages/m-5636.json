@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:20:17.028Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-5571",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "tasks.md updated per decision m-5620 (option B, human-approved) and the 1.3 build-evidence gap. (1) 1.3 now carries the generator unit tests: infra/test/agent-runtime-stack.test.ts added to its files, a paragraph requiring the generator unit tests (allowlist resolution, description composition/truncation, cycle-safe $ref inlining, allOf/oneOf/anyOf flattening, path/query inputs only, deterministic ordering, closed schema, duplicate tool-name throw, missing-operation error naming the entry, --manifest descriptor mapping) and 'npm --prefix infra test -- --runInBand test/agent-runtime-stack.test.ts' in its verify (red-green evidence required); 6.1 notes it extends the same file (serialized 1.3 -> 6.1) and keeps 1.3's tests green. (2) 1.4 is ComponentIdentities only: files infra/lib/component-identities-stack.ts + infra/test/component-identities-stack.test.ts, RUNTIME_REGISTRY/ALL_REGISTRY/agentRuntimeClientId/AgentRuntimeClientId output/provisioner grant/PUBLISHER_REGISTRY-only hub audience kept, [after: -] kept; the model-registry prop/audience work is removed and stated to land in 6.4; typecheck stays green because 1.4 changes neither ModelRegistryStackProps nor infra/bin/galaxy.ts. (3) 6.4 now carries infra/lib/model-registry-stack.ts + infra/test/model-registry-stack.test.ts: required ModelRegistryStackProps.agentRuntimeClientId and GALAXY_AUTH_AUDIENCE = webClientClientId,agentRuntimeClientId (additive, existing user/publisher expectations unchanged, no secret in env), fixture-prop stack test that never imports galaxy.ts, together with the additive galaxy.ts wiring (import AgentRuntimeStack, prop pass-back on the ModelRegistryStack handle, NotificationsStack handle, stackApiEndpoint helper, AgentRuntimeStack instantiation); it stays the LAST infra task under coordinator turn-taking and keeps [after: 1.4, 6.1, 6.2, 6.3]. (4) [after:] 6.4 check: no other build task's verify exercises the model-registry audience or the AgentRuntime stack wiring — 1.4 leaves the prop unchanged, 6.1/6.2/6.3 are 6.4's predecessors (adding 6.4 would create a cycle), and the tasks that exercise the real model-registry handler / deployed audience are test-stage 7.2 and 7.3 and deploy-stage 9.1/9.2, which follow the whole build stage and cannot carry [after:] (dispatch accepts [after:] only on earlier build tasks). (5) /ping wording corrected to HTTP 200 {\"status\":\"Healthy\"} (m-5598/m-5626) in the Global constraints Runtime HTTP contract bullet, task 4.1's text and verify (with the note that the delivered app.py/tests pin lowercase healthy and are corrected by a fix run), task 8.2's smoke list and task 9.2's dev verification. Checks: openspec status tasks artifact complete; npx openspec validate add-agent-runtime-and-mcp-gateway --strict valid; dispatch full-platform --build add-agent-runtime-and-mcp-gateway exit 0 (ready 1.3, 1.4, 2.3, 2.4, 3.1, 3.4; deferred 3.3, 4.2, 5.1, 5.2, 5.3, 6.1, 6.2, 6.3, 6.4).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5636"
+}

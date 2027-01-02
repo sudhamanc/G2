@@ -15,7 +15,7 @@ dispatch+execution duplication.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -57,6 +57,11 @@ class AgentRequestContext:
     user_input: str = ""
     """The user's request text → trace input."""
 
+    metadata: Mapping[str, str] | None = None
+    """Optional extra trace metadata (e.g. ``cache_read_input_tokens``,
+    ``cache_ratio``), merged alongside the canonical keys. The canonical
+    ``correlation_id``/``order_id``/``model_profile`` keys always win."""
+
 
 @dataclass(frozen=True, slots=True)
 class AgentTraceScope:
@@ -76,8 +81,9 @@ def agent_trace_scope(handle: TracingHandle, request: AgentRequestContext) -> An
     root span ``<agent>:<operation>`` with the user message as input;
     ``propagate_attributes`` sets trace name, user_id, session_id, tags
     (``source=product-agent``, ``agent=``, ``environment=``) and metadata
-    (``correlation_id``, ``order_id``, ``model_profile``) on every observation
-    in scope. When disabled: a no-op scope, no spans, no client calls.
+    (``correlation_id``, ``order_id``, ``model_profile``, plus any
+    ``AgentRequestContext.metadata`` entries) on every observation in scope.
+    When disabled: a no-op scope, no spans, no client calls.
 
     Deviation from the design sketch (recorded 2026-12-07): the sketch sets
     ``langfuse.environment`` via ``root.set_attribute(...)``; the installed
@@ -97,7 +103,8 @@ def agent_trace_scope(handle: TracingHandle, request: AgentRequestContext) -> An
         trace_context={"trace_id": trace_id},
         input={"user_message": request.user_input},
     ):
-        metadata: dict[str, Any] = {"correlation_id": request.correlation_id}
+        metadata: dict[str, Any] = dict(request.metadata or {})
+        metadata["correlation_id"] = request.correlation_id
         if request.order_id:
             metadata["order_id"] = request.order_id
         if request.model_profile:

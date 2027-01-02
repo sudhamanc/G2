@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T16:44:17.347Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5900",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed task 6.4 (model-registry additive audience + galaxy.ts wiring): infra jest 876 passed includes the additive audience and stack pin; integration runtime-identity read-only boundary passes against the real model-registry handler (Client reads 200, every write 403 + denied identity_audit_entry, registry unchanged, admin succeeds, non-admin 403); security repo scan confirms the runtime client id is absent from the hub audience/component audiences. No defect. Test review verified in this checkout at test stage: contract 23 passed (tests/contract/test_agent_runtime_and_mcp_gateway.py), integration 36 passed + 1 cloud skipped (tests/integration/test_agent_runtime_and_mcp_gateway.py), security 28 passed (tests/security/test_agent_runtime_and_mcp_gateway.py); agents/sample-agent 787 passed (93% lines), packages/agent-tracing 98 passed (97% lines), infra jest 876 passed, deterministic evals 6 passed/1 pending (cache-ratio-live), openspec validate --strict valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5956"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-02T01:18:02.248Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6215",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Post-archive deploy report reviewed and independently cross-checked in this checkout (digest 270ab2e6, testRun ff26502f-e4d7-42be-b2d4-aa8f794961e5:1). Verified against infra/cdk-outputs.dev.json and infra/cdk.out/release-apply/Galaxy-dev-AgentRuntime.template.json / Galaxy-dev-ModelRegistry.template.json: 31 stacks, five AgentRuntime outputs only, AgentRuntimeClientId absent from ComponentM2mClientIdList, additive ModelRegistry GALAXY_AUTH_AUDIENCE (web client + runtime client id), gateway CUSTOM_JWT allowedClients import only with no AllowedAudience, interceptor REQUEST+RESPONSE passRequestHeaders true, targets allowedRequestHeaders [X-Correlation-Id, Idempotency-Key] and no CredentialProviderConfigurations, runtime PUBLIC 900/3600 with 19 env vars and GALAXY_M2M_SECRET_NAME holding the secret name only, guard python3.13 arm64 no Function URL 14-day Log group, audit table PAY_PER_REQUEST TTL expiresAt PITR off SSE, 13 resources, no standing-charge resource. Both release attempts are recorded (attempt 1 exit 1 at image push with no change set; attempt 2 exit 0 Released 2597de81, smoke passed, CREATE_COMPLETE). Deploy report contains no secret value or token (pattern scan 0 matches). Offline 9.2 half matches; the 10 live legs and CI first green run are honestly recorded operator-pending in §6. Overall code-review verdict PASS.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6228"
+}

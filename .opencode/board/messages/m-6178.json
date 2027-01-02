@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T22:08:00.205Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: deploy FAIL from devops-engineer",
+  "body": "Deploy 9.1 FAIL: node scripts/release.mjs apply --target=dev exited 1 (attempt 1: Docker daemon unavailable; attempt 2: AgentRuntime SampleAgentRuntime CREATE_FAILED 'runtime process exited unexpectedly', stack ROLLBACK_COMPLETE). Smoke did not run; cdk-outputs not refreshed; no retry or deletion performed. Cause: Dockerfile CMD uses uv run which re-syncs the absent workspace (DEP-1, owner agent-developer). The empty ROLLBACK_COMPLETE stack blocks the next release; a person must delete it. Report in factory/deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "61903ba5-bad5-4694-9487-15b6c135a32d",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6178"
+}

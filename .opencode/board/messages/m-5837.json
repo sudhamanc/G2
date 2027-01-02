@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T14:51:49.336Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 5.2 eval case schema and runner",
+  "body": "Task 5.2 delivered: agents/sample-agent/src/galaxy_sample_agent/evals/cases.py (Pydantic v2 extra=forbid case schema, yaml.safe_load, design defaults seed), agents/sample-agent/src/galaxy_sample_agent/evals/runner.py (CLI deterministic/live runner: PASS/FAIL/PENDING lines, summary, exit codes 0/1/2, --json, seam reset per case), agents/sample-agent/tests/test_eval_runner.py (18 tests). Risky spots to check: (1) deterministic stack composition in _case_stack (real auth/profile/gate/IsAuthorized/GatewayMcpClient/guard/audit with doubles and ScriptedLlm; env patched and restored per case; seams reset before/after); (2) expect-block semantics: audit is an ordered subset match with extra rows allowed (the confirmation proposal audit row precedes the executed/refused row), events/gateway_calls are exact lists ([] means none), prompt_prefix_hash 'stable' demands >=2 model requests with the static prefix and no volatile value, hex pins the sha256; (3) default seed profiles use neutral placeholder provider/baseUrl/modelId to keep test_model's no-provider-literal scan green (a live case file supplies real values in defaults.profiles); (4) live mode without GALAXY_LIVE_EVAL or a resolvable bound profile secret prints PENDING and never fails. Commands: uv run --directory agents/sample-agent pytest tests/test_eval_runner.py -q (18 passed), pytest tests -q (779 passed), ruff check/format --check and mypy --strict src clean.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/evals/cases.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5837",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:15.345Z"
+}

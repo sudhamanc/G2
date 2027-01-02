@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T16:43:56.739Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5574",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed task 1.3 (generator): the contract suite drives generate-target-specs.ts as a subprocess and asserts exactly four tools/two targets, contract-derived descriptions and input schemas, no oneOf/anyOf/allOf/$ref, servers url, unlisted operations absent, contract mutation changes output, missing operation exit 1 naming entry/contract, allowlist change adds listReferenceData with no code edit, and the 23-tool PM manifest; infra 876 passed includes the generator unit tests. No defect. Test review verified in this checkout at test stage: contract 23 passed (tests/contract/test_agent_runtime_and_mcp_gateway.py), integration 36 passed + 1 cloud skipped (tests/integration/test_agent_runtime_and_mcp_gateway.py), security 28 passed (tests/security/test_agent_runtime_and_mcp_gateway.py); agents/sample-agent 787 passed (93% lines), packages/agent-tracing 98 passed (97% lines), infra jest 876 passed, deterministic evals 6 passed/1 pending (cache-ratio-live), openspec validate --strict valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5942"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:53:50.020Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 3.1 complete: runtime/tool_descriptors.py pins the exact four gateway tool descriptors (keys checked against infra/lib/agent-runtime/allowlists.ts in tests) and runtime/permission.py implements PermissionGate with an IsAuthorized request field-for-field equal to galaxy_common.policy.authorize (User principal with acting sub, roles/sub inline entity, GalaxyIdentity::Action ref, ProductSpecification:<id>, context.environment only for uses_environment), one is_authorized call per decision, 3 s connect/read timeout and single attempt, and fail-closed mapping (permission_denied on EXPLICIT/IMPLICIT_DENY; permission_unavailable on error/timeout/throttle/empty/unknown decision/missing environment or store id; no_acting_user for a Client or empty subject with zero policy calls). Focused tests 39 passed, 100% line coverage on both modules, mypy --strict src clean, focused ruff check/format clean. Full-package pytest/ruff/format fail only in sibling in-progress files (2.3/2.4/3.4); reported SKIP.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "103dc950-7fd8-4dd9-b4fe-acd9b4b1ccfa",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5695"
+}

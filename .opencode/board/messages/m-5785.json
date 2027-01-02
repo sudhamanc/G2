@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:02:55.496Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 4.2 implemented: runtime/entrypoint.py (envelope parse, User-only token check, per-request binding/profile resolution, credential fetch, LiteLLM/ADK App build, run_agent trace with cache-usage metadata, ToolGate with allowlist/exposure, confirmation, IsAuthorized, same-key replay, audit, one-hop provider fallback, response envelope, accept_confirmation) and tests/test_entrypoint.py (46 tests, 97% line coverage). Fixed eight-step order holds; only the two declared files changed. Residual notes: session_key uses the AgentCore runtimeSessionId header when present; replayable categories are timeout and unavailable; fallback reuses model.py's observability helper; cache usage attached via update_current_span inside the run_agent scope (fail-open).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "4dc92e50-ef7c-4d13-82e4-bdc6e9e22954",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5785"
+}

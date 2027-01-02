@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T18:24:56.784Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F14 (nit): vacuous provider-state assertions in the round-1 Metrics-seam tests",
+  "body": "Advisory nit, non-actionable. runtime/metrics.py::_emission_target ignores a shared Powertools Metrics installed at a module _metrics seam (correct, since shared instances carry class-level state), so the round-1 tests that monkeypatch model._metrics/audit._metrics with Metrics(...) and assert provider.provider.metric_set == {} (test_model.py::test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak, test_audit.py::test_audit__write_failure_metric_is_emitted_as_emf_and_dimensions_do_not_leak) assert on a provider that is never touched. The stdout EMF assertions still exercise the production path, so behaviour coverage is intact; drop the vacuous provider-state assertions or use a RecordingSink seam there. See review-code.md F14.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/metrics.py",
+    "agents/sample-agent/tests/test_model.py",
+    "agents/sample-agent/tests/test_audit.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6060"
+}

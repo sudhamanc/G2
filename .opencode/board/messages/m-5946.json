@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T16:44:04.428Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5611",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed task 2.2 (m2m/secrets_cache/profile): integration resolution matrix (unbound, deactivated, dangling reference, out-of-band removed, unreachable store) passes with no model call; rebind/deactivation/reactivation apply on the next request of the same runtime; secret reference named, value never exposed; coverage 90-92% on these modules. No defect. Test review verified in this checkout at test stage: contract 23 passed (tests/contract/test_agent_runtime_and_mcp_gateway.py), integration 36 passed + 1 cloud skipped (tests/integration/test_agent_runtime_and_mcp_gateway.py), security 28 passed (tests/security/test_agent_runtime_and_mcp_gateway.py); agents/sample-agent 787 passed (93% lines), packages/agent-tracing 98 passed (97% lines), infra jest 876 passed, deterministic evals 6 passed/1 pending (cache-ratio-live), openspec validate --strict valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5946"
+}

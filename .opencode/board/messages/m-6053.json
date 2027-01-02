@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:20:03.792Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: test PASS from test-engineer",
+  "body": "Test-stage re-test after review-code cycle-2 fix round 2 PASS on digest 3e575956 stable before and after; validation receipt aa388b77-4c95-4d9c-bcc6-e5ec399dba41:1 current. contract 23, integration 39 plus 1 cloud skipped, security 30; combined integration+security 69 passed and 1 skipped in both orders; sample-agent 809 passed 0 warnings at 94% lines (metrics.py 100%); agent-tracing 98 at 97%; infra 876; evals 6 pass 1 pending; ruff/format/mypy/typecheck/strict validation clean. F12/F13 independently verified with two-thread concurrency and foreign-buffer isolation tests; order-dependent failure gone. All 58 scenarios and RF-1..RF-5 mapped to passing tests; latency baseline within budgets. Report updated.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "dc4c8d56-8c0c-4d64-9f41-23ae6aa004ba",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6053"
+}

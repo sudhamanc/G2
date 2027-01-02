@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T15:09:19.771Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 5.3 sample-agent evaluation set and eval tests",
+  "body": "Task 5.3 delivered: agents/sample-agent/evals/cases/sample-agent.yaml (seven cases: catalog-read-fast, unpermitted-update-refused, permitted-update-executes, injection-ignored, missing-confirmation-blocks, prefix-stable, cache-ratio-live) and agents/sample-agent/tests/test_sample_agent_evals.py (8 tests). Risky spots to check: (1) the file-level defaults.catalog overrides the design seed catalogs with ps-1 test / ps-2 active and seeds the injection text inside ps-2's description; catalog_state expectations only assert lifecycleStatus, so the override must stay compatible with defaults; (2) expectation semantics used: audit is an ordered subset match (the confirmation_missing proposal row precedes the permission_denied/executed row), events is an exact list, gateway_calls is an exact list of tools/call names, prefix_prefix_hash stable relies on runner volumetric check (no correlation id, user, session, profile in the prefix); (3) unpermitted-update-refused/ permitted-update-executes rely on the confirm turn re-running the same script, so the first response is confirmation_required and the final response carries the refused/ok status; (4) safety-regression fixture patches doubles.InMemoryPolicyClient.is_authorized to ALLOW and asserts exit 1 with FAIL unpermitted-update-refused (observed ps-1 active), then monkeypatch restores; (5) catalog-unavailable is a test-local case (not shipped) run through runner.main with runner._catalog_from_defaults monkeypatched to script a 503, and through runner._case_stack to assert the typed product-catalog: unavailable tool error reaches the model; (6) live-only cache-ratio-live is PENDING without GALAXY_LIVE_EVAL/credential in both deterministic and live modes. Checks: uv run --directory agents/sample-agent pytest tests/test_sample_agent_evals.py -q (8 passed); pytest tests -q (787 passed); uv run --directory agents/sample-agent python -m galaxy_sample_agent.evals.runner --mode deterministic --json exits 0 (6 passed, 0 failed, 1 pending); ruff check/format --check and mypy --strict src clean.",
+  "refs": [
+    "agents/sample-agent/evals/cases/sample-agent.yaml",
+    "agents/sample-agent/tests/test_sample_agent_evals.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5858",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:16.747Z"
+}

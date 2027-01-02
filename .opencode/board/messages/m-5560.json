@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T11:39:57.470Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.2: agents/sample-agent uv workspace member, packaging skeleton, seams",
+  "body": "Changed: root pyproject.toml adds galaxy-sample-agent[agent_runtime] to dependency-groups dev and galaxy-sample-agent to tool.uv.sources; uv.lock regenerated and uv sync --frozen green; agents/sample-agent/pyproject.toml splits the guard base set (aws-lambda-powertools, pydantic, pyjwt[crypto], boto3, pyyaml) from the agent_runtime extra (google-adk[mcp], litellm, mcp, galaxy-agent-tracing); agents/sample-agent/Dockerfile arm64/python3.13-bookworm-slim base, workdir /app, non-root user, EXPOSE 8080, copies root pyproject/uv.lock + packages/agent-tracing + agents/sample-agent, runs uv sync --frozen --no-dev --extra agent_runtime --package galaxy-sample-agent, exec-form CMD on galaxy_sample_agent.runtime.app; empty package markers; testing/seams.py lock-protected setters get_secrets/get_token_provider/get_http/get_gateway_transport/get_policy_client/get_audit_writer/get_clock/get_ulid, typed getters, reset_seams(); tests/test_packaging.py (15 tests) pins packaging + Dockerfile contract, A-7 no-production-import-of-testing (AST scan) and every seam inject/reset/independence. Risk spots: (1) uv export --no-emit-project --no-dev yields 19 packages with no google-adk/litellm/mcp/openai/anthropic, --extra agent_runtime yields 108 including google-adk, litellm, mcp, openai (the extra declares no anthropic client package); (2) seams are a test-only registry: production modules must not import galaxy_sample_agent.testing (enforced by AST test; runtime/ and gateway_guard/ have no matches); (3) docker buildx was not run locally (Docker daemon unavailable): the image-context uv sync --frozen --no-dev --extra agent_runtime --package galaxy-sample-agent succeeded in a minimal copy of the build context (root pyproject.toml, uv.lock, packages/agent-tracing, agents/sample-agent); full arm64 build deferred to CI per VI-7. Check: uv sync --frozen; both uv export commands; uv run --directory agents/sample-agent pytest tests/test_packaging.py -q; ruff check, ruff format --check, mypy --strict src.",
+  "refs": [
+    "pyproject.toml",
+    "uv.lock",
+    "agents/sample-agent/pyproject.toml",
+    "agents/sample-agent/Dockerfile",
+    "agents/sample-agent/src/galaxy_sample_agent/testing/seams.py",
+    "agents/sample-agent/tests/test_packaging.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5560",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:43:56.119Z"
+}

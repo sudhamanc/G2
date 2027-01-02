@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T22:23:39.879Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@agent-developer: advisory ADV-6 — agent-tracing member copied whole into runtime image (tests and local caches)",
+  "body": "Advisory (minor, non-blocking) from the DOCKER-CMD-fix security review (factory/review-security.md, ADV-6). ADV-5 is addressed: selective COPY excludes agents/sample-agent/tests, evals, package-internal evals/ and testing/ (verified absent in the built image galaxy-sample-agent:test-95ed03c0 and in runtime inspection). Residual hygiene: Dockerfile line 28 still copies packages/agent-tracing/ whole, so the member's tests/ (incl. test_credentials.py with synthetic placeholders pk-lf-test-public-0000 / sk-lf-test-secret-0000) and local caches (.coverage, .mypy_cache, .ruff_cache) land in the image and in the CDK-staged build context (infra/cdk.out/asset.7445... at 17:15) because the stack exclude patterns are root-anchored in Docker ignore mode. No secrets, no runtime import, no route; private image only. Suggested fix: narrow COPY to packages/agent-tracing/pyproject.toml and packages/agent-tracing/src/ (no readme field in its pyproject) and/or add a root .dockerignore covering **/tests, **/.coverage, **/.mypy_cache, **/.ruff_cache, **/__pycache__, **/.pytest_cache. Evidence: docker image inspect/ls of packages/agent-tracing and agents/sample-agent; test_packaging.py 16 passed; no action needed for PASS.",
+  "refs": [
+    "agents/sample-agent/Dockerfile"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6190"
+}
