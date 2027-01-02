@@ -458,3 +458,8 @@ Release apply exited 0 after one supervisor-granted retry: Released 2597de81 to 
 - Issues: none
 - Decision: Deploy PASS 9.1,9.2: after one supervisor-granted retry, release apply exited 0, smoke passed, AgentRuntime CREATE_COMPLETE, no delete/replace/standing charge; 9.2 offline verification and 401 probes pass, live legs operator-pending; m-6177 closed.
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 78. archive · factory · PASS · 2027-01-02T00:59:26Z
+Archive readiness: evidence check passes on digest 2abb00c2 with testRun 95ed03c0-73f2-4a5c-b724-c9336b62db26:1 and validation fec7fd5b-ff4d-47bb-a2c6-67a02ae05a87:1; requirements validated, HLD/LLD/threat model/plan/build/docs/test/reviews PASS, deploy PASS 9.1+9.2 (released 2597de81, smoke green, live legs operator-pending), strict openspec validation passes. Proceeding to archive, neutral sync, PR and merge.
+- Artifacts: openspec/changes/add-agent-runtime-and-mcp-gateway/factory/deploy-report.md
+- Issues: none
+- Decision: —
