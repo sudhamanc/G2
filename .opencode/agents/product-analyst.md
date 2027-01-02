@@ -44,10 +44,10 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
-    resource: "docs/roadmap/*.md"
+    resource: "openspec/changes/assign-projects-through-user-groups/proposal.md"
     effect: allow
   - action: "edit"
-    resource: "docs/requirements/*.md"
+    resource: "openspec/changes/assign-projects-through-user-groups/specs/*/spec.md"
     effect: allow
   - action: "edit"
     resource: ".factory"

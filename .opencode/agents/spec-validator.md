@@ -362,6 +362,9 @@ permissions:
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch *--release*"
     effect: deny
   - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation digest assign-projects-through-user-groups *"
+    effect: allow
+  - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs intake check *"
     effect: allow
   - action: "shell"

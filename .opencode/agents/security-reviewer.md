@@ -44,6 +44,12 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
+    resource: "openspec/changes/assign-projects-through-user-groups/factory/review-security.md"
+    effect: allow
+  - action: "edit"
+    resource: "openspec/changes/assign-projects-through-user-groups/factory/threat-model.md"
+    effect: allow
+  - action: "edit"
     resource: ".factory"
     effect: deny
   - action: "edit"

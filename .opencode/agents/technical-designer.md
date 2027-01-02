@@ -50,6 +50,9 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
+    resource: "openspec/changes/assign-projects-through-user-groups/design.md"
+    effect: allow
+  - action: "edit"
     resource: ".factory"
     effect: deny
   - action: "edit"

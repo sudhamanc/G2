@@ -538,3 +538,8 @@ Task 13.2 closed. Only factory/deploy-report.md edited (91+/21-). Header and ver
 - Issues: none
 - Decision: Deploy 13.2 PASS recorded: complete live verification results in deploy-report (VP 34/34 .isEmpty accepted, DSQL CHECK/DROP INDEX confirmed, deletion guard 409/204, hosted Portal 12/12, post-fix live smoke 30 PASS exit 0), D-SMOKE-1/2 resolved, CR-11 closed.
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 91. archive · factory · PASS · 2027-01-02T03:50:45Z
+Archive readiness: all stages PASS (requirements 3dada500, revalidation 61162952 then 0d1e1b97, HLD 6c070344, LLD 5a7e1766 + ISS-1 e16df85b, threat-model cc5adfe7, plan 7659471b, build 1.1-8.4 + 10.1 + D-1 493a458c + MERGE-1 d0183f4e + D-SMOKE f3c51cf6, docs 959548cf, test 303321bc:1, review-code 70f72e8d:1, review-security 802b9568:1, deploy 13.1 05f06b48:1 and 13.2 bd867275:1); validationRun 0d1e1b97:1; evidence check green with digest aeee478d; all 45 tasks ticked; starting Stage 12 archive.
+- Artifacts: openspec/changes/assign-projects-through-user-groups/factory/log.md,factory/deploy-report.md,factory/test-report.md,factory/review-code.md,factory/review-security.md
+- Issues: none
+- Decision: —
