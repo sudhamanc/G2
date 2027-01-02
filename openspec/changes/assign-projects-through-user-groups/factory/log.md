@@ -472,3 +472,9 @@ Merged-tree re-review PASS (HEAD 6851193a): this change's product code, migratio
 - Issues: CR-1 (minor, frontend-developer): apps/project-portal/src/components/TargetOwnerDialog.tsx unreferenced but still accepts a typed identifier; delete it.; CR-10 (nit, test-engineer): test-report Run line names 2f2a4f62 while the reconciled run tree is 6851193a; digest binds the tree.
 - Decision: Merged-tree code review PASS recorded (full report in review-code.md): reconciliation verified line by line, no live security check lost, digest d38eb0a3 matches.
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 80. deploy · devops-engineer · BLOCKED · 2027-01-02T02:46:11Z
+Task 13.1 blocked by exit 3 safety stop; dev untouched. Preflight synth exit 0 cdk-nag clean (31 stacks); parity 17+13; Docker 29.10.2. release.mjs apply --target=dev ran once without pipes and exited 3: 'This branch is behind origin/main. Merge main first, or the release undoes merged work.' HEAD c0d9b692 is 1 commit behind origin/main c4c716df (docs/roadmap only). Not retried; recorded in factory/deploy-report.md; 13.2 not started.
+- Artifacts: openspec/changes/assign-projects-through-user-groups/factory/deploy-report.md
+- Issues: none
+- Decision: Deploy 13.1 BLOCKED: release exited 3 (branch behind origin/main, merge main first); preflight synth clean, Docker ok, dev untouched; escalating exit-3 stop to the human.
+- Model: cmaclab/deepseek-v4.1-flash#high
